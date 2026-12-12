@@ -7,6 +7,7 @@ import {
   drawPriceChart,
   drawRatio,
   drawRatioWater,
+  drawTvl,
   drawUnderwater,
   halvingEras,
   missingHalvings,
@@ -21,6 +22,8 @@ const state = {
   cardSort: "depth",
   highlight: null,
   problems: [],
+  llama: null,
+  llamaStatus: "loading",
 };
 
 const ro = new ResizeObserver(() => scheduleDraw());
@@ -77,6 +80,25 @@ function fmtRet(x) {
   return `${sign}${body}%`;
 }
 
+function fmtUsd(n) {
+  if (n == null || !Number.isFinite(Number(n))) return "—";
+  const v = Number(n);
+  const sign = v < 0 ? "−" : "";
+  const abs = Math.abs(v);
+  if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
+  return `${sign}$${abs.toFixed(0)}`;
+}
+
+function term(group, value) {
+  if (!value) return "—";
+  const key = `${group}.${value}`;
+  const translated = t(key);
+  return translated === key ? value : translated;
+}
+
 function fmtFull(n) {
   if (n == null || !Number.isFinite(Number(n))) return "—";
   return Number(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -109,10 +131,6 @@ function coinFromHash() {
   return state.data?.order?.[0] || "BTC";
 }
 
-function systemDark() {
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
 function storedTheme() {
   try {
     const value = localStorage.getItem("cch-theme");
@@ -123,43 +141,34 @@ function storedTheme() {
 }
 
 function resolvedTheme() {
-  return storedTheme() || (systemDark() ? "dark" : "light");
+  return storedTheme() || "dark";
 }
 
 function applyTheme(mode) {
+  const theme = mode === "light" ? "light" : "dark";
   const meta = document.querySelector('meta[name="color-scheme"]');
   try {
-    if (mode === "system") localStorage.removeItem("cch-theme");
-    else if (mode === "light" || mode === "dark") localStorage.setItem("cch-theme", mode);
+    localStorage.setItem("cch-theme", theme);
   } catch {
     /* storage can be blocked; the meta tag still updates */
   }
-  const stored = storedTheme();
-  if (meta) meta.content = stored || "light dark";
-  const theme = stored || (systemDark() ? "dark" : "light");
+  if (meta) meta.content = theme;
   document.documentElement.dataset.theme = theme;
   const color = document.querySelector('meta[name="theme-color"]');
-  if (color) color.content = theme === "dark" ? "#0b1326" : "#e4ebf1";
+  if (color) color.content = theme === "dark" ? "#050811" : "#e7eef6";
 }
 
 function initTheme() {
-  applyTheme(storedTheme() || "system");
-  const mq = window.matchMedia("(prefers-color-scheme: dark)");
-  mq.addEventListener("change", () => {
-    if (!storedTheme()) applyTheme("system");
-    if (state.data) paint();
-  });
+  applyTheme(resolvedTheme());
   window.addEventListener("storage", (ev) => {
     if (ev.key !== "cch-theme") return;
-    applyTheme(storedTheme() || "system");
+    applyTheme(resolvedTheme());
     if (state.data) paint();
   });
 }
 
 function toggleTheme() {
-  const next = resolvedTheme() === "dark" ? "light" : "dark";
-  const matchesSystem = systemDark() ? next === "dark" : next === "light";
-  applyTheme(matchesSystem ? "system" : next);
+  applyTheme(resolvedTheme() === "dark" ? "light" : "dark");
 }
 
 function checkIntegrity(data) {
@@ -228,7 +237,7 @@ function paintHeader() {
   if (desc) desc.setAttribute("content", t("meta.desc"));
   const stamp = fg
     ? `<aside class="stamp glass">
-        <div class="lbl"><span class="dot ${fgDot(fg.value)}" aria-hidden="true"></span>${esc(t("fgTitle"))}</div>
+        <div class="lbl"><span class="dot pulse ${fgDot(fg.value)}" aria-hidden="true"></span>${esc(t("fgTitle"))}</div>
         <b>${esc(String(fg.value))}</b>
         <div class="sub">${esc(fgLabel(fg.classification))}</div>
         <div class="sub">${fg.previous_value == null ? "" : esc(t("fgYesterday", { value: fg.previous_value }))}</div>
@@ -240,7 +249,7 @@ function paintHeader() {
     const coin = data.coins[id];
     const ddClass = coin.current_dd_pct < 0 ? "down" : coin.current_dd_pct > 0 ? "up" : "";
     return `<button type="button" class="quote" data-pick="${esc(id)}"${id === state.coin ? ' aria-current="true"' : ""}>
-      <span class="quote-line"><span class="sym">${esc(id)}</span><span class="px" data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : t("livePending"))}</span></span>
+      <span class="quote-line"><span class="sym">${id === state.coin ? '<span class="dot pulse" aria-hidden="true"></span>' : ""}${esc(id)}</span><span class="px" data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : t("livePending"))}</span></span>
       <span class="qname">${esc(coinName(coin))}</span>
       <span class="quote-line"><span class="chg ${chgClass}" data-live-chg="${esc(id)}">${q && q.chg != null ? esc(fmtPct(q.chg)) : ""}</span><span class="dd ${ddClass}">${esc(fmtPct(coin.current_dd_pct))}</span></span>
     </button>`;
@@ -816,6 +825,115 @@ function paintDetail() {
     </section>`;
 }
 
+function paintDefi() {
+  const mount = document.getElementById("defi");
+  if (!mount) return;
+  const llama = state.llama;
+  if (state.llamaStatus === "loading") {
+    mount.innerHTML = `<h2 id="defi-heading">${esc(t("defiTitle"))}</h2><p class="note">${esc(t("defiLoading"))}</p>`;
+    return;
+  }
+  if (!llama || !llama.tvl) {
+    mount.innerHTML = `<h2 id="defi-heading">${esc(t("defiTitle"))}</h2><p class="note">${esc(t("defiMissing"))}</p>`;
+    return;
+  }
+  const tvl = llama.tvl;
+  const fees = llama.fees || { ok: false };
+  const hacks = llama.hacks || { ok: false };
+  const metrics = tvl.ok
+    ? `<div class="facts">
+        <div class="fact"><h3>${esc(t("defiTvl"))}</h3><p class="metric">${esc(fmtUsd(tvl.current))}</p><p>${esc(tvl.current_date || "")}</p></div>
+        <div class="fact"><h3>${esc(t("defiPeak"))}</h3><p class="metric">${esc(fmtUsd(tvl.peak))}</p><p>${esc(tvl.peak_date || "")}</p></div>
+        <div class="fact"><h3>${esc(t("defiDd"))}</h3><p class="metric down">${esc(fmtPct(tvl.drawdown_pct))}</p><p>${esc(t("defiDdNote"))}</p></div>
+      </div>`
+    : `<p class="note">${esc(t("defiMissing"))}</p>`;
+  const chainRows = (tvl.chains || []).map((row) => {
+    const share = tvl.current > 0 ? (row.tvl / tvl.current) * 100 : null;
+    return `<tr>
+      <th scope="row">${esc(row.name)}<span class="subl">${esc(row.coin)}</span></th>
+      <td data-label="${esc(t("defiColTvl"))}">${esc(fmtUsd(row.tvl))}</td>
+      <td data-label="${esc(t("defiColShare"))}">${share == null ? "—" : esc(fmtPct(share).replace(/^\+/, ""))}</td>
+    </tr>`;
+  }).join("");
+  const chains = tvl.ok
+    ? `<h3>${esc(t("defiChains"))}</h3>
+      <p class="note">${esc(t("defiChainNote"))}</p>
+      <div class="table-frame"><div class="table-scroll" tabindex="0" role="region" aria-labelledby="defi-chains">
+        <table>
+          <caption id="defi-chains">${esc(t("defiChains"))}</caption>
+          <thead><tr><th>${esc(t("defiColChain"))}</th><th>${esc(t("defiColTvl"))}</th><th>${esc(t("defiColShare"))}</th></tr></thead>
+          <tbody>${chainRows}</tbody>
+        </table>
+      </div></div>`
+    : "";
+  const curve = tvl.ok
+    ? `<h3>${esc(t("defiCurve"))}</h3>
+      <p class="note">${esc(t("defiCurveNote"))}</p>
+      <div class="chart-card"><canvas class="chart" id="chart-tvl" role="img" aria-label="${esc(t("defiCurve"))}"></canvas></div>`
+    : "";
+  const feeRows = (fees.protocols || []).map((row) => `<tr>
+      <th scope="row">${esc(row.name)}<span class="subl">${esc(term("cat", row.category))}</span></th>
+      <td data-label="${esc(t("defiColF24"))}">${esc(fmtUsd(row.fees_24h))}</td>
+      <td data-label="${esc(t("defiColF7"))}">${esc(fmtUsd(row.fees_7d))}</td>
+      <td data-label="${esc(t("defiColF30"))}">${esc(fmtUsd(row.fees_30d))}</td>
+      <td data-label="${esc(t("defiColR24"))}">${esc(fmtUsd(row.revenue_24h))}</td>
+      <td data-label="${esc(t("defiColR7"))}">${esc(fmtUsd(row.revenue_7d))}</td>
+      <td data-label="${esc(t("defiColR30"))}">${esc(fmtUsd(row.revenue_30d))}</td>
+    </tr>`).join("");
+  const feeBlock = fees.ok
+    ? `<h3>${esc(t("defiFees"))}</h3>
+      <p class="note">${esc(t("defiFeesNote"))}</p>
+      <div class="table-frame"><div class="table-scroll" tabindex="0" role="region" aria-labelledby="defi-fees">
+        <table>
+          <caption id="defi-fees">${esc(t("defiFees"))}</caption>
+          <thead><tr>
+            <th>${esc(t("defiColProtocol"))}</th>
+            <th>${esc(t("defiColF24"))}</th><th>${esc(t("defiColF7"))}</th><th>${esc(t("defiColF30"))}</th>
+            <th>${esc(t("defiColR24"))}</th><th>${esc(t("defiColR7"))}</th><th>${esc(t("defiColR30"))}</th>
+          </tr></thead>
+          <tbody>${feeRows}</tbody>
+        </table>
+      </div></div>`
+    : `<h3>${esc(t("defiFees"))}</h3><p class="note">${esc(t("defiMissing"))}</p>`;
+  const hackRows = (hacks.incidents || []).map((row) => {
+    const chains = (row.chains || []).join(", ");
+    const name = row.source
+      ? `<a href="${esc(row.source)}" rel="noopener noreferrer">${esc(row.name)}</a>`
+      : esc(row.name);
+    return `<tr>
+      <th scope="row">${name}</th>
+      <td data-label="${esc(t("defiColDate"))}">${esc(row.date)}</td>
+      <td data-label="${esc(t("defiColChain"))}">${esc(chains || "—")}</td>
+      <td class="down" data-label="${esc(t("defiColAmount"))}">${esc(fmtUsd(row.amount_usd))}</td>
+      <td data-label="${esc(t("defiColClass"))}">${esc(term("hack", row.classification))}<span class="subl">${esc(term("tech", row.technique))}</span></td>
+    </tr>`;
+  }).join("");
+  const hackBlock = hacks.ok
+    ? `<h3>${esc(t("defiHacks"))}</h3>
+      <p class="note">${esc(t("defiHacksNote"))} <a href="${esc(llama.hacks_url || "https://defillama.com/hacks")}" rel="noopener noreferrer">${esc(t("defiSource"))}</a></p>
+      <div class="table-frame"><div class="table-scroll" tabindex="0" role="region" aria-labelledby="defi-hacks">
+        <table>
+          <caption id="defi-hacks">${esc(t("defiHacks"))}</caption>
+          <thead><tr>
+            <th>${esc(t("defiColName"))}</th><th>${esc(t("defiColDate"))}</th><th>${esc(t("defiColChain"))}</th>
+            <th>${esc(t("defiColAmount"))}</th><th>${esc(t("defiColClass"))}</th>
+          </tr></thead>
+          <tbody>${hackRows}</tbody>
+        </table>
+      </div></div>`
+    : `<h3>${esc(t("defiHacks"))}</h3><p class="note">${esc(t("defiHacksDown"))}</p>`;
+  mount.innerHTML = `
+    <h2 id="defi-heading">${esc(t("defiTitle"))}</h2>
+    <p class="prose">${esc(t("defiDeck"))}</p>
+    <p class="asof">${esc(t("defiAsOf", { utc: llama.generated_at_utc, bj: llama.generated_at_beijing }))}</p>
+    <p class="note"><a href="${esc(llama.source_url || "https://defillama.com")}" rel="noopener noreferrer">${esc(t("defiSource"))}</a></p>
+    ${metrics}
+    ${chains}
+    ${curve}
+    ${feeBlock}
+    ${hackBlock}`;
+}
+
 function paintFooter() {
   const foot = document.getElementById("foot");
   foot.className = "site";
@@ -839,6 +957,8 @@ function drawAll() {
   const bears = document.getElementById("chart-bears");
   if (price) drawPriceChart(price, coin);
   if (water) drawUnderwater(water, coin);
+  const tvl = document.getElementById("chart-tvl");
+  if (tvl && state.llama?.tvl?.ok) drawTvl(tvl, state.llama.tvl);
   if (bears) drawBears(bears, coin, state.highlight);
   if (coin.id === "BTC") {
     const halving = document.getElementById("chart-halving");
@@ -878,6 +998,7 @@ function paint({ scroll = false } = {}) {
   paintOverview();
   paintPills();
   paintDetail();
+  paintDefi();
   paintFooter();
   observeCharts();
   scheduleDraw();
@@ -1028,6 +1149,26 @@ async function boot() {
   state.coin = coinFromHash();
   paint({ scroll: Boolean(location.hash) });
   fetchLive();
+  fetch("data/defillama.json", { cache: "no-cache" })
+    .then((res) => {
+      if (!res.ok) throw new Error(String(res.status));
+      return res.json();
+    })
+    .then((payload) => {
+      if (!payload || payload.version !== 1) throw new Error("version");
+      state.llama = payload;
+      state.llamaStatus = "ok";
+      if (state.data) {
+        paintDefi();
+        observeCharts();
+        scheduleDraw();
+      }
+    })
+    .catch(() => {
+      state.llama = null;
+      state.llamaStatus = "missing";
+      if (state.data) paintDefi();
+    });
 }
 
 boot();

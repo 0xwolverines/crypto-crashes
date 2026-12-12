@@ -1,96 +1,74 @@
 ---
 version: alpha
-name: Ledger Glass
-description: Editorial design system for a bilingual, ten-coin crash-history dashboard. Cool marine stone and restrained glass, built for reading drawdowns rather than for marketing.
+name: Telemetry Glass
+description: Dark-first cockpit for a bilingual crash-history desk. Obsidian glass, cyan telemetry, and a light theme kept as a secondary mode.
 colors:
-  primary: "#102033"
-  on-primary: "#f7fafc"
-  secondary: "#1a4f86"
-  on-secondary: "#f7fafc"
-  tertiary: "#8e1e24"
-  on-tertiary: "#f7fafc"
-  neutral: "#3d5168"
+  primary: "#7dd3fc"
+  on-primary: "#041018"
+  secondary: "#34d399"
+  on-secondary: "#041018"
+  tertiary: "#fb7185"
+  on-tertiary: "#041018"
+  neutral: "#a8b8d0"
   light:
-    surface: "#e4ebf1"
-    on-surface: "#102033"
-    on-surface-variant: "#3d5168"
-    surface-container: "#f7fafc"
-    outline: "#5d7388"
-    outline-variant: "#c5d0db"
-    wash-a: "#d4e2ee"
-    wash-b: "#e7eef5"
-    glass: "rgba(247, 250, 252, 0.9)"
-    glass-border: "rgba(16, 32, 51, 0.14)"
-    sticky: "rgba(244, 248, 251, 0.94)"
-    select: "rgba(26, 79, 134, 0.1)"
-    shade: "rgba(142, 30, 36, 0.14)"
-    up: "#0d6a45"
-    down: "#8e1e24"
-    average: "#1a4f86"
-    shadow: "rgba(8, 16, 32, 0.08)"
-    series-1: "#0f5f78"
-    series-2: "#8d3a22"
-    series-3: "#1d6b43"
-    series-4: "#5a3d7a"
-    series-5: "#8a4b12"
-    series-6: "#1a4e8a"
-    series-7: "#8a3050"
-    series-8: "#3e5c28"
+    surface: "#e7eef6"
+    on-surface: "#0b1220"
+    on-surface-variant: "#3d4d63"
+    surface-container: "#f4f7fb"
+    outline: "#0369a1"
+    glass: "rgba(244, 247, 251, 0.88)"
+    glass-border: "rgba(3, 105, 161, 0.28)"
+    up: "#047857"
+    down: "#be123c"
+    accent: "#0369a1"
+    average: "#0f172a"
   dark:
-    surface: "#0b1326"
-    on-surface: "#f3f6fb"
-    on-surface-variant: "#c9d3e0"
-    surface-container: "#121a2e"
-    outline: "#8ea0b8"
-    outline-variant: "#3c4a60"
-    wash-a: "#162844"
-    wash-b: "#101c33"
-    glass: "rgba(18, 26, 46, 0.86)"
-    glass-border: "rgba(255, 255, 255, 0.2)"
-    sticky: "rgba(14, 22, 40, 0.94)"
-    select: "rgba(183, 212, 245, 0.14)"
-    shade: "rgba(255, 180, 171, 0.16)"
-    up: "#9ee0bc"
-    down: "#ffb4ab"
-    average: "#b7d4f5"
-    shadow: "rgba(0, 0, 0, 0.28)"
-    series-1: "#8fd0e0"
-    series-2: "#f3b5a4"
-    series-3: "#9ed8b8"
-    series-4: "#d7b6ec"
-    series-5: "#f0d09a"
-    series-6: "#b7d0f5"
-    series-7: "#f5b3c4"
-    series-8: "#c9dba8"
+    surface: "#050811"
+    surface-deep: "#090f1f"
+    on-surface: "#e8f1ff"
+    on-surface-variant: "#a8b8d0"
+    surface-container: "#0c1528"
+    outline: "#7dd3fc"
+    glass: "rgba(9, 15, 31, 0.78)"
+    glass-border: "rgba(125, 211, 252, 0.38)"
+    up: "#34d399"
+    down: "#fb7185"
+    accent: "#7dd3fc"
+    accent-bright: "#38bdf8"
+    accent-ice: "#22d3ee"
+    average: "#e2e8f0"
 typography:
   display:
-    fontFamily: Source Sans 3
+    fontFamily: Space Grotesk
     fontSize: 56px
     fontWeight: 700
     lineHeight: 1.02
     letterSpacing: -0.035em
-    fontFeature: "tnum"
   headline:
-    fontFamily: Source Sans 3
+    fontFamily: Space Grotesk
     fontSize: 24px
     fontWeight: 600
     lineHeight: 1.25
     letterSpacing: -0.02em
+  body:
+    fontFamily: Space Grotesk
+    fontSize: 16px
+    fontWeight: 400
+    lineHeight: 1.6
+  compact:
+    fontFamily: Space Grotesk
+    fontSize: 14px
+    fontWeight: 500
+    lineHeight: 1.4
   metric:
-    fontFamily: Source Sans 3
+    fontFamily: JetBrains Mono
     fontSize: 44px
     fontWeight: 600
     lineHeight: 1
     letterSpacing: -0.03em
     fontFeature: "tnum"
-  body:
-    fontFamily: Source Sans 3
-    fontSize: 16px
-    fontWeight: 400
-    lineHeight: 1.6
-    fontFeature: "tnum"
-  compact:
-    fontFamily: Source Sans 3
+  telemetry:
+    fontFamily: JetBrains Mono
     fontSize: 14px
     fontWeight: 500
     lineHeight: 1.4
@@ -102,164 +80,102 @@ rounded:
   full: 9999px
 spacing:
   unit: 8px
-  xs: 4px
   sm: 8px
   md: 16px
   lg: 24px
   xl: 48px
-  page: 24px
-  section: 48px
 motion:
   control:
     duration: 180ms
     delay: 0ms
     timingFunction: cubic-bezier(0.22, 1, 0.36, 1)
+  pulse:
+    duration: 2400ms
+    delay: 0ms
+    timingFunction: cubic-bezier(0.22, 1, 0.36, 1)
 components:
-  masthead:
-    typography: "{typography.display}"
-    textColor: "{colors.primary}"
-  quote-cell:
-    backgroundColor: "{colors.light.surface-container}"
-    textColor: "{colors.light.on-surface}"
-    rounded: "{rounded.sm}"
-    padding: "{spacing.md}"
-  tab-selected:
-    backgroundColor: "{colors.primary}"
+  glass-panel:
+    backgroundColor: "{colors.dark.glass}"
+    textColor: "{colors.dark.on-surface}"
+    rounded: "{rounded.lg}"
+    padding: "{spacing.lg}"
+  telemetry-metric:
+    textColor: "{colors.dark.accent}"
+    typography: "{typography.metric}"
+  pill-selected:
+    backgroundColor: "{colors.dark.accent}"
     textColor: "{colors.on-primary}"
     rounded: "{rounded.full}"
     height: 48px
-  chart-panel:
-    backgroundColor: "{colors.light.surface-container}"
-    rounded: "{rounded.lg}"
-    padding: "{spacing.md}"
-  stamp:
-    backgroundColor: "{colors.light.glass}"
-    textColor: "{colors.light.on-surface}"
-    typography: "{typography.metric}"
-    rounded: "{rounded.lg}"
-    padding: "{spacing.lg}"
-  fact-metric:
-    textColor: "{colors.tertiary}"
-    typography: "{typography.metric}"
-  data-table:
-    textColor: "{colors.light.on-surface}"
-    typography: "{typography.compact}"
-  button-segment:
-    height: 48px
-    rounded: "{rounded.full}"
-    typography: "{typography.compact}"
 ---
 
 ## Overview
 
-Ledger Glass is the visual system for 主流币崩盘史 / Crypto Crash History, a static record of close-to-close drawdowns for BTC, ETH, BNB, XRP, SOL, TRX, ZEC, DOGE, LINK, and ADA.
+Telemetry Glass is the visual system for 主流币崩盘史 / Crypto Crash History. The first screen is a dark instrument panel, not a paper brochure. First-time visitors land in the dark theme. Light mode stays available from the same control, as a cool slate cockpit rather than a separate brand.
 
-The page is a data journal, so it opens on the masthead, the live quote strip, and the comparison table. It does not open on a marketing banner. The personality is calm, precise, and slightly architectural: cool stone in the light theme, deep marine ink in the dark theme, and glass only where a surface actually floats over the page.
+The field is obsidian (`#050811`) with a deeper navy (`#090f1f`) in the glass. A faint precision grid and two cyan radial glows sit behind the type. They do not become a rainbow wash. Positive moves are emerald. Drawdowns, crashes, and recorded losses are crimson. Active states, the price curve, and the TVL curve are electric cyan.
 
-The direction adapts `gemini-frontend-design` (one point of view, strict type sizes, no decorative chrome) and a restrained reading of Atmospheric Glass (blur, a 1px refraction edge, soft shadow). It does not import that example's pink and purple weather gradient. Drawdowns stay one crimson. Recoveries stay one green. Everything else is ink, stone, and marine blue.
-
-Chinese and English share the same layout. Source Sans 3 carries Latin and figures. Noto Sans SC, then the system CJK fonts, carry Chinese. Numbers use tabular figures on that sans. There is no third monospace face and no serif display.
+Chinese and English share the layout. Space Grotesk is the interface face. JetBrains Mono carries prices, percentages, timestamps, and the telemetry readings. Noto Sans SC, then the system CJK fonts, carries Chinese glyphs in both stacks.
 
 ## Colors
 
-Light mode is a gallery stone (`#e4ebf1`) with a faint marine wash. Dark mode is Atmospheric Glass ink (`#0b1326`) with a quieter blue wash, not a candy gradient. Text on both themes clears WCAG AA 4.5:1. UI boundaries that mark a control clear 3:1.
+Text on the dark panels clears WCAG AA 4.5:1. Cyan `#7dd3fc` and `#38bdf8`, emerald `#34d399`, and coral `#fb7185` are the only status hues. Series lines on the bear and halving charts stay inside that cyan, coral, emerald, and ice family.
 
-- **Ink (`#102033` / `#f3f6fb`):** Headlines, body, and the price series.
-- **Slate (`#3d5168` / `#c9d3e0`):** Notes, axis labels, and secondary figures. Still AA on the page and on chart paper.
-- **Marine (`#1a4f86` / `#b7d4f5`):** The 200-week average, focus, and the selected-row mark.
-- **Crimson (`#8e1e24` / `#ffb4ab`):** Negative closes and the open cycle. Paired with a minus sign, never color alone.
-- **Green (`#0d6a45` / `#9ee0bc`):** Positive 24-hour changes and finished recoveries. Paired with a plus sign.
+Light mode, used only after an explicit choice, keeps the same roles with darker ink: cyan `#0369a1`, emerald `#047857`, crimson `#be123c`, on a cool slate field `#e7eef6`.
 
-Series lines on the bear and halving charts use eight fixed hues, darker on light paper and lighter on dark paper, so each line stays readable. The monthly grid mixes those same up and down colors into the paper at a capped strength so the printed percent stays in ink.
-
-`color-scheme` follows the system until a reader pins light or dark. Tokens use `light-dark()`, and forced colors fall back to system colors. The heat cells keep their digits, so the palette can be replaced without losing the value.
+`color-scheme` defaults to dark. Choosing Light writes that choice and pins it. Forced colors fall back to system colors. The monthly grid and the incident amounts keep their digits, so color is never the only signal.
 
 ## Typography
 
-Two families only. Source Sans 3 is the Latin and numeric voice. Noto Sans SC is the Chinese voice. Weights, not extra sizes, separate a label from a sentence.
-
-Body sizes below the masthead stay on three steps, plus the compact step a dense table needs:
-
-- **Display, 56px, weight 700, tracking -0.035em.** The masthead only.
-- **Metric, 44px, weight 600.** The fear-and-greed index and the three close figures. These are readings, not paragraphs.
+- **Display, Space Grotesk 700.** The masthead.
 - **Headline, 24px, weight 600.** Section titles.
-- **Body, 16px, weight 400, line-height 1.6.** Every paragraph and list, in both languages, capped near 65 characters.
-- **Compact, 14px, weight 500.** Table cells, tabs, axes, and the fear-and-greed caption. Nothing on the first screen is smaller than this. The month grid may sit at 13px because the cells are below the fold and the digits have to fit.
-
-Labels and table headers are sentence case. Chinese body copy uses a slightly looser line-height (1.7).
+- **Body, 16px.** Every paragraph, in both languages, near 65 characters.
+- **Compact, 14px.** Labels and table headers. Nothing on the first screen is smaller.
+- **Telemetry, JetBrains Mono, tabular figures.** Prices, percents, dates, fees, TVL, and the fear-and-greed reading.
 
 ## Layout
 
-An 8px grid. The column is `min(72.5rem, 100% - 24px)`, with 48px between sections and 16px inside a panel. Desktop keeps the masthead title and the language and theme controls on one line. The title is larger and heavier than those controls.
-
-The opening order is fixed: title, what the page measures, the file's as-of line, the fear-and-greed reading, the ten quote cells, then the comparison table. The coin tabs stick while a reader moves through one coin. They do not cover focused controls (`scroll-padding-top`).
-
-Wide screens show five quote columns, three fact columns, and the month grid beside the worst days. Narrow screens (under 720px) stack those regions. The comparison table switches, via a container query, from a sideways-scrolling grid with sticky headers to stacked rows whose cells repeat their column name.
+An 8px grid. The column is `min(72.5rem, 100% - 24px)`. The opening order is the masthead, the ten quote cells, the comparison table, the coin study, then the DeFiLlama dossier. Desktop keeps the title and the language and theme controls on one line.
 
 ## Elevation & Depth
 
-Depth is shallow on purpose.
+1. **Field.** Obsidian, a 56px grid at very low cyan alpha, and two soft radial lights.
+2. **Smoked glass.** Quote cells, the fear-and-greed card, charts, and tables use a near-opaque fill, `backdrop-filter: blur(20px)`, a 1px luminous hairline, and a top-edge highlight. Chart paper is solid `#0c1528` so canvas contrast is known.
+3. **Stuck tabs.** The coin bar is opaque enough to cover type that scrolls under it.
 
-1. **Field.** The stone or marine wash, with two soft radial lights. No grain over the type.
-2. **Paper.** Tables, charts, and quote cells are solid `surface-container` so digits sit on a known color.
-3. **Glass.** The fear-and-greed stamp and the sticky coin tabs use a near-opaque fill (`0.9` light, `0.86` dark), `backdrop-filter: blur(20px)`, a 1px edge, a faint top-left shine, and a shadow `0 8px 32px`. If the blur is unavailable, the fill becomes solid paper.
-
-Do not stack a bordered card inside another bordered card. Sections separate with space and a hairline. The stuck tab bar may deepen its shadow. It does not change height.
+Do not nest a bordered card inside another bordered card.
 
 ## Shapes
 
-Corners are quiet. Panels use 16px. The language control, theme control, and coin tabs use a full pill because they are controls, not labels. Table selection, quote selection, and cycle status do not wear extra badges. A status is weight and color on the word itself ("已收复", "尚未收复"). The month cells stay at 4px so the grid reads as a ledger, not a set of chips.
+Panels use 16px. Language, theme, coin tabs, and sort controls are pills because they are controls. Status words stay typographic. The fear-and-greed dot and the selected coin's live dot are the only pulses.
 
 ## Motion
 
-Controls move color, background, and border in 180ms with `cubic-bezier(0.22, 1, 0.36, 1)`. Transitions name those properties only. Nothing loops, and nothing starts at `opacity: 0`.
-
-`prefers-reduced-motion: reduce` turns off smooth scrolling only. Color transitions stay, because they are not spatial motion. Chart redraws are instant either way.
+Controls change color, background, and border in 180ms with `cubic-bezier(0.22, 1, 0.36, 1)`. The telemetry dot pulses once every 2.4 seconds. `prefers-reduced-motion: reduce` drops the pulse and smooth scrolling. Color changes stay.
 
 ## Voice & Content Strategy
 
-The voice is already written in `site/js/i18n.js`. Keep it: short, specific, and unwilling to give advice. Headings name the measurement ("Three facts from the closes"), not a mood. Do not add slogans, eyebrows, numbered section prefixes, or a second call to action. New interface strings, when one is required for a name or a label, stay in sentence case in both languages and do not use an em dash.
-
-The ten coins, the methodology, and `data/market.json` are the content. Visual work does not round, invent, or omit a figure.
+Keep the existing bilingual copy. The DeFiLlama section states the source, the snapshot time in UTC and Beijing time, and that chain totals are not additive. Missing feeds stay blank. No figure is invented to fill a gap.
 
 ## Components
 
-### Masthead
+### Masthead and quotes
 
-One `h1`. The language pair is a segmented control. The theme control is a single button that pins the opposite of the scheme on screen, and returns to the system scheme when the choice matches it. Both targets are at least 48px.
+One `h1`. A segmented language control and one theme button. Ten quote cells in one ruled glass grid. The selected coin carries a cyan underline and a live dot.
 
-### Quote strip
+### Comparison table and coin study
 
-Ten buttons in one ruled grid, not ten floating cards. Each shows the symbol, the localized name, the last trade, the 24-hour change, and the close drawdown already stored for that coin. The selected coin is a wash plus `aria-current`, not a second border box.
+The existing table, ladder, charts, and disclosures stay. Price curves are cyan with a gradient under the line. The 200-week average is ice. Drawdown bands and the underwater chart are crimson.
 
-### Comparison table
+### DeFiLlama dossier
 
-A real table with a caption, sticky column headers, and a sticky coin column. Under 42rem of container width the header row is hidden and each cell prints its column label. The region is keyboard-scrollable.
-
-### Coin tabs
-
-One sticky tab row, `aria-current` on the active coin. The bar is opaque enough to cover text that scrolls under it.
-
-### Facts, ladder, and cycles
-
-Three readings in columns divided by a hairline, each opened by an `h3`. The ladder is a list. Cycles of at least 30% are disclosures sorted by a segmented control (depth or date). Recovery is a word, not a pill.
-
-### Charts
-
-Canvas charts sit on solid chart paper. Axes use the compact type size and the slate color. The price line is ink. The average is marine. Drawdown fills use the crimson shade. Bear and halving series use the eight series hues. Hover tips invert ink and paper at 14px. Every chart has an accessible name.
-
-### Month grid
-
-Digits carry the return. Color supports them. Alpha stays low enough that ink text still clears AA. A partial month keeps a dashed outline.
+Three readings: current TVL, the daily peak, and the drawdown from that peak. A chain table for the coins this site already tracks. A log curve of weekly samples that still includes the peak day and the latest day. A fee and revenue table, top 12 by 30-day fees. A table of the 12 largest public incidents, with DeFiLlama named as the record.
 
 ## Do's and Don'ts
 
-- Do open on the data. Do keep one accent pair (crimson, green) and one marine link color.
-- Do keep body copy on one size. Do use tabular figures for every price, percent, and count.
-- Do give controls a 48px target, a visible focus ring, and a name that does not depend on color.
-- Do respect `color-scheme`, forced colors, and reduced motion.
-- Do not use a beige paper, a serif masthead, or a purple glow. Those read as a template, not as this record.
-- Do not put kickers, numbered prefixes (`01`), or decorative chips above headings.
-- Do not nest cards, add a second button beside a primary action, or invent a live indicator.
-- Do not set type below 13px on the first screen, and do not add a monospace font for prices.
-- Do not change a historical number to fit a layout.
+- Do open on the dark cockpit. Do keep one cyan, one emerald, and one crimson.
+- Do set prices and timestamps in JetBrains Mono with tabular figures.
+- Do attribute DeFiLlama and show the snapshot time.
+- Do not use beige paper, purple glow, or a rainbow gradient.
+- Do not invent a hack, a fee, or a TVL point when an endpoint fails.
+- Do not change a historical close in `data/market.json` to fit this layer.

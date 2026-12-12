@@ -7,7 +7,42 @@ function seriesColor(index) {
 function chartType() {
   const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   const size = Math.max(14, Math.round(root * 0.875));
-  return { size, font: `${size}px ${cssVar("--font")}` };
+  const face = cssVar("--font-mono");
+  return { size, font: `${size}px ${face}` };
+}
+
+function withAlpha(color, alpha) {
+  const match = String(color).match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/);
+  if (!match) return color;
+  return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+}
+
+function fillUnder(ctx, segs, xOf, yOf, bottom, color) {
+  ctx.save();
+  for (const seg of segs) {
+    if (seg.length < 2) continue;
+    const top = Math.min(...seg.map((p) => yOf(p.v)));
+    const grad = ctx.createLinearGradient(0, top, 0, bottom);
+    grad.addColorStop(0, withAlpha(color, 0.34));
+    grad.addColorStop(1, withAlpha(color, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(xOf(seg[0].t), bottom);
+    for (const p of seg) ctx.lineTo(xOf(p.t), yOf(p.v));
+    ctx.lineTo(xOf(seg[seg.length - 1].t), bottom);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function strokeGlow(ctx, segs, xOf, yOf, color, width) {
+  ctx.save();
+  ctx.shadowColor = withAlpha(color, 0.85);
+  ctx.shadowBlur = 8;
+  strokeSegs(ctx, segs, xOf, yOf, color, width + 0.6);
+  ctx.restore();
+  strokeSegs(ctx, segs, xOf, yOf, color, width);
 }
 
 export const HALVINGS = [
@@ -306,7 +341,10 @@ export function drawPriceChart(canvas, coin) {
   ctx.beginPath();
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
   ctx.clip();
-  strokeSegs(ctx, segments(coin.dates, coin.closes), xOf, yOf, cssVar("--ink"), 1.45);
+  const priceSegs = segments(coin.dates, coin.closes);
+  const priceColor = cssVar("--accent");
+  fillUnder(ctx, priceSegs, xOf, yOf, y1, priceColor);
+  strokeGlow(ctx, priceSegs, xOf, yOf, priceColor, 1.6);
   const smaDates = [];
   const smaVals = [];
   for (let i = 0; i < sma.length; i++) {
@@ -370,7 +408,7 @@ function drawDdSeries(canvas, dates, dd) {
     ctx.closePath();
     ctx.fill();
   }
-  strokeSegs(ctx, segs, xOf, yOf, cssVar("--down"), 1.35);
+  strokeGlow(ctx, segs, xOf, yOf, cssVar("--down"), 1.45);
   ctx.restore();
   canvas._hit = {
     x0, x1, y0, y1, t0, t1,
@@ -655,4 +693,58 @@ export function drawRatio(canvas, ratio) {
 
 export function drawRatioWater(canvas, ratio, summary) {
   drawDdSeries(canvas, ratio.dates, summary.ddSeries);
+}
+
+function fmtAxisUsd(v) {
+  const abs = Math.abs(v);
+  if (abs >= 1e12) return `${(abs / 1e12).toFixed(1)}T`;
+  if (abs >= 1e9) return `${(abs / 1e9).toFixed(abs >= 10e9 ? 0 : 1)}B`;
+  if (abs >= 1e6) return `${(abs / 1e6).toFixed(0)}M`;
+  return fmtAxisPrice(abs);
+}
+
+export function drawTvl(canvas, series) {
+  const f = frame(canvas);
+  if (!f || !series?.history?.length) return;
+  const { ctx, x0, x1, y0, y1 } = f;
+  const dates = series.history.map((p) => p.date);
+  const values = series.history.map((p) => p.tvl);
+  const times = dates.map(parseT);
+  const t0 = times[0];
+  const t1 = times[times.length - 1];
+  const xOf = xScale(t0, t1, x0, x1);
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (v > 0 && v < min) min = v;
+    if (v > max) max = v;
+  }
+  if (!(max > min)) return;
+  const logMin = Math.log(min);
+  const logMax = Math.log(max);
+  const pad = Math.max(0.04, (logMax - logMin) * 0.08);
+  const yMin = Math.exp(logMin - pad);
+  const yMax = Math.exp(logMax + pad);
+  const yOf = yLog(yMin, yMax, y0, y1);
+  gridH(ctx, yOf, logTicks(yMin, yMax), x0, x1, fmtAxisUsd);
+  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1);
+  const segs = segments(dates, values);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, x1 - x0, y1 - y0);
+  ctx.clip();
+  const color = cssVar("--accent");
+  fillUnder(ctx, segs, xOf, yOf, y1, color);
+  strokeGlow(ctx, segs, xOf, yOf, color, 1.7);
+  ctx.restore();
+  const peak = series.peak > 0 ? series.peak : max;
+  canvas._hit = {
+    x0, x1, y0, y1, t0, t1,
+    points: dates.map((date, i) => ({ t: times[i], date, tvl: values[i] })),
+    format(p) {
+      const dd = (p.tvl / peak - 1) * 100;
+      return `${p.date}\n${fmtAxisUsd(p.tvl)}\n${fmtSigned(dd)}`;
+    },
+  };
+  installTip(canvas);
 }

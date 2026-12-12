@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 DATA = ROOT / "data" / "market.json"
+LLAMA = ROOT / "data" / "defillama.json"
 DIST = ROOT / "docs"
 
 
@@ -23,6 +24,10 @@ def main() -> int:
     target = DIST / "data"
     target.mkdir(exist_ok=True)
     shutil.copy2(DATA, target / "market.json")
+    if LLAMA.is_file():
+        shutil.copy2(LLAMA, target / "defillama.json")
+    else:
+        print(f"Warning: {LLAMA} is missing. The on-chain section will say so.", file=sys.stderr)
     print(f"Built {DIST}")
     return 0
 

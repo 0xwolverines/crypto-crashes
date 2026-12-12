@@ -3,17 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#e4ebf1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050811">
   <script>
     try {
       var stored = localStorage.getItem("cch-theme");
-      var dark = stored === "dark" || (stored !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-      if (stored === "dark" || stored === "light") {
-        document.querySelector('meta[name="color-scheme"]').setAttribute("content", stored);
-      }
+      var dark = stored !== "light";
+      document.querySelector('meta[name="color-scheme"]').setAttribute("content", dark ? "dark" : "light");
       document.documentElement.dataset.theme = dark ? "dark" : "light";
-      document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#0b1326" : "#e4ebf1");
+      document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#050811" : "#e7eef6");
     } catch (err) {}
   </script>
   <meta name="description" content="Daily-close drawdowns for ten major coins. Completed UTC closes only. Not investment advice.">
@@ -33,6 +31,7 @@
       <section id="overview"></section>
       <nav id="pills" class="pills" aria-label="Coins"></nav>
       <article id="detail"></article>
+      <section id="defi" class="block"></section>
     </main>
     <footer id="foot"></footer>
   </div>

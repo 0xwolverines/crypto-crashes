@@ -12,6 +12,7 @@ Daily history keeps only candles whose close time is before the current UTC midn
 - The live ticker is fetched in the browser from `data-api.binance.vision/api/v3/ticker/24hr` and is not stored in the history.
 - Bitcoin closes before 2017-08-17 come from the Coin Metrics Community API (`PriceUSD`). From 2017-08-17 they are Binance `BTCUSDT` closes. The join is direct: dollars are not converted into USDT. The switch date is stored in `data/market.json`. Realized price is `CapMrktCurUSD / CapMVRVCur / SplyCur` on the last Coin Metrics day that has all three fields. If Coin Metrics cannot be read, Bitcoin falls back to Binance-only and on-chain fields are marked unavailable. Missing numbers are left blank.
 - Fear & Greed comes from `https://api.alternative.me/fng/?limit=2`.
+- DeFiLlama total TVL, chain TVL, protocol fees and revenue, and public hack records are written to `data/defillama.json`. They are not mixed into the daily closes. If one of those public endpoints fails, that section keeps the last good copy and the coin update still finishes. `python3 scripts/update_data.py --llama` refreshes only that file.
 - A 200-week average is the simple mean of the last 1,400 completed daily closes.
 - A cycle runs from a closing high to the next strictly higher close. Moves shallower than 10% are not cycles. Recovery averages use finished cycles only.
 - The updater validates the new JSON before replacing `data/market.json`. A failed fetch keeps the previous file, and the page shows that file’s UTC and Beijing timestamps.
