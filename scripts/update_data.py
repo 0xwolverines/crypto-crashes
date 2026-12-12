@@ -20,6 +20,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "market.json"
+LLAMA_OUT = ROOT / "data" / "defillama.json"
+LLAMA_HIST = "https://api.llama.fi/v2/historicalChainTvl"
+LLAMA_CHAINS = "https://api.llama.fi/v2/chains"
+LLAMA_FEES = "https://api.llama.fi/overview/fees?excludeTotalDataChart=true&excludeTotalDataChartBreakdown=true"
+LLAMA_REVENUE = LLAMA_FEES + "&dataType=dailyRevenue"
+LLAMA_HACKS = "https://api.llama.fi/hacks"
+CHAIN_COINS = (
+    ("Ethereum", "ETH"),
+    ("Bitcoin", "BTC"),
+    ("Solana", "SOL"),
+    ("Tron", "TRX"),
+    ("BSC", "BNB"),
+    ("Cardano", "ADA"),
+    ("XRPL", "XRP"),
+    ("Zcash", "ZEC"),
+    ("Doge", "DOGE"),
+)
 
 BINANCE = "https://data-api.binance.vision/api/v3/klines"
 COINMETRICS = "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics"
@@ -981,11 +998,248 @@ def run_self_tests() -> None:
     print("self-test ok", flush=True)
 
 
+def usd_int(value) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return int(round(number))
+
+
+def load_llama() -> dict | None:
+    if not LLAMA_OUT.is_file():
+        return None
+    try:
+        data = json.loads(LLAMA_OUT.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_llama(payload: dict) -> None:
+    LLAMA_OUT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = LLAMA_OUT.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    try:
+        json.loads(tmp.read_text(encoding="utf-8"))
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+    tmp.replace(LLAMA_OUT)
+
+
+def llama_section(name: str, builder, previous: dict | None) -> dict:
+    try:
+        section = builder()
+        if not isinstance(section, dict) or not section.get("ok"):
+            raise RuntimeError(f"{name} incomplete")
+        return section
+    except Exception as exc:  # noqa: BLE001
+        print(f"defillama {name}: {exc}", file=sys.stderr, flush=True)
+        prev = (previous or {}).get(name)
+        if isinstance(prev, dict) and prev.get("ok"):
+            kept = dict(prev)
+            kept["preserved"] = True
+            return kept
+        return {"ok": False, "reason": str(exc)[:180]}
+
+
+def build_tvl() -> dict:
+    hist = get_json(LLAMA_HIST, timeout=60, attempts=3)
+    chains = get_json(LLAMA_CHAINS, timeout=60, attempts=3)
+    if not isinstance(hist, list):
+        raise RuntimeError("tvl history was not a list")
+    points: list[tuple[date, float]] = []
+    for row in hist:
+        if not isinstance(row, dict):
+            continue
+        try:
+            stamp = int(row["date"])
+            tvl = float(row["tvl"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not math.isfinite(tvl) or tvl <= 0:
+            continue
+        day = datetime.fromtimestamp(stamp, timezone.utc).date()
+        if points and points[-1][0] == day:
+            points[-1] = (day, tvl)
+        else:
+            points.append((day, tvl))
+    if len(points) < 30:
+        raise RuntimeError(f"only {len(points)} positive TVL days")
+    peak_i = max(range(len(points)), key=lambda i: points[i][1])
+    peak_day, peak = points[peak_i]
+    last_day, current = points[-1]
+    keep = set(range(0, len(points), 7))
+    keep.add(peak_i)
+    keep.add(len(points) - 1)
+    history = [
+        {"date": points[i][0].isoformat(), "tvl": int(round(points[i][1]))}
+        for i in sorted(keep)
+    ]
+    by_name = {
+        str(row.get("name")): row
+        for row in chains
+        if isinstance(row, dict) and row.get("name")
+    } if isinstance(chains, list) else {}
+    chain_rows = []
+    for name, coin in CHAIN_COINS:
+        row = by_name.get(name)
+        if not row:
+            continue
+        tvl = usd_int(row.get("tvl"))
+        if tvl is None or tvl <= 0:
+            continue
+        chain_rows.append({"name": name, "coin": coin, "tvl": tvl})
+    if len(chain_rows) < 4:
+        raise RuntimeError("mapped chain TVL was incomplete")
+    return {
+        "ok": True,
+        "current": int(round(current)),
+        "current_date": last_day.isoformat(),
+        "peak": int(round(peak)),
+        "peak_date": peak_day.isoformat(),
+        "drawdown_pct": round((current / peak - 1) * 100, 2),
+        "chains": chain_rows,
+        "history": history,
+    }
+
+
+def _fee_protocols(payload) -> list[dict]:
+    rows = payload.get("protocols") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not rows:
+        raise RuntimeError("fees payload had no protocols")
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def build_fees() -> dict:
+    fees = _fee_protocols(get_json(LLAMA_FEES, timeout=90, attempts=3))
+    revenue_by_slug: dict[str, dict] = {}
+    try:
+        for row in _fee_protocols(get_json(LLAMA_REVENUE, timeout=90, attempts=2)):
+            slug = str(row.get("slug") or "")
+            if slug:
+                revenue_by_slug[slug] = row
+    except Exception as exc:  # noqa: BLE001
+        print(f"defillama revenue: {exc}", file=sys.stderr, flush=True)
+    ranked = []
+    for row in fees:
+        total = usd_int(row.get("total30d"))
+        if total is None or total <= 0:
+            continue
+        ranked.append((total, row))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    protocols = []
+    for _total, row in ranked[:12]:
+        slug = str(row.get("slug") or "")
+        rev = revenue_by_slug.get(slug, {})
+        protocols.append({
+            "name": str(row.get("displayName") or row.get("name") or slug)[:80],
+            "slug": slug,
+            "category": str(row.get("category") or "")[:48] or None,
+            "fees_24h": usd_int(row.get("total24h")),
+            "fees_7d": usd_int(row.get("total7d")),
+            "fees_30d": usd_int(row.get("total30d")),
+            "revenue_24h": usd_int(rev.get("total24h")),
+            "revenue_7d": usd_int(rev.get("total7d")),
+            "revenue_30d": usd_int(rev.get("total30d")),
+        })
+    if len(protocols) < 8:
+        raise RuntimeError("too few fee rows")
+    return {"ok": True, "protocols": protocols}
+
+
+def build_hacks() -> dict:
+    data = get_json(LLAMA_HACKS, timeout=60, attempts=3)
+    if not isinstance(data, list) or not data:
+        raise RuntimeError("hacks payload was empty")
+    incidents = []
+    for row in data:
+        if not isinstance(row, dict):
+            continue
+        amount = usd_int(row.get("amount"))
+        if amount is None or amount <= 0:
+            continue
+        try:
+            day = datetime.fromtimestamp(int(row["date"]), timezone.utc).date().isoformat()
+        except (KeyError, TypeError, ValueError, OSError):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        chains = row.get("chain") or []
+        if isinstance(chains, str):
+            chains = [chains]
+        if not isinstance(chains, list):
+            chains = []
+        source = row.get("source")
+        source_s = source.strip() if isinstance(source, str) else ""
+        incidents.append({
+            "name": name[:96],
+            "date": day,
+            "chains": [str(item) for item in chains if item][:6],
+            "amount_usd": amount,
+            "classification": (str(row.get("classification") or "").strip()[:64] or None),
+            "technique": (str(row.get("technique") or "").strip()[:80] or None),
+            "source": source_s[:240] or None,
+        })
+    incidents.sort(key=lambda item: item["amount_usd"], reverse=True)
+    top = incidents[:12]
+    if len(top) < 5:
+        raise RuntimeError("too few hacks")
+    return {"ok": True, "incidents": top}
+
+
+def refresh_defillama(now: datetime) -> int:
+    """Refresh data/defillama.json. A failed section keeps the last good copy."""
+    previous = load_llama()
+    utc_now = now.astimezone(timezone.utc)
+    payload = {
+        "version": 1,
+        "source": "DeFiLlama",
+        "source_url": "https://defillama.com",
+        "hacks_url": "https://defillama.com/hacks",
+        "generated_at_utc": utc_now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "generated_at_beijing": utc_now.astimezone(BEIJING).strftime("%Y-%m-%dT%H:%M:%S+08:00"),
+        "endpoints": {
+            "historical_chain_tvl": LLAMA_HIST,
+            "chains": LLAMA_CHAINS,
+            "fees": LLAMA_FEES,
+            "revenue": LLAMA_REVENUE,
+            "hacks": LLAMA_HACKS,
+        },
+    }
+    for key, builder in (("tvl", build_tvl), ("fees", build_fees), ("hacks", build_hacks)):
+        payload[key] = llama_section(key, builder, previous)
+    try:
+        write_llama(payload)
+    except Exception as exc:  # noqa: BLE001
+        print(f"defillama write failed: {exc}", file=sys.stderr, flush=True)
+        print("previous defillama.json, if any, was left in place", file=sys.stderr, flush=True)
+        return 0
+    ready = [key for key in ("tvl", "fees", "hacks") if payload[key].get("ok")]
+    print(f"wrote {LLAMA_OUT} sections={','.join(ready) or 'none'}", flush=True)
+    tvl = payload["tvl"]
+    if tvl.get("ok"):
+        print(
+            f"tvl {tvl['current']} peak {tvl['peak']} on {tvl['peak_date']} dd {tvl['drawdown_pct']}",
+            flush=True,
+        )
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Refresh completed UTC daily closes.")
     parser.add_argument("--check", action="store_true", help="validate data/market.json and exit")
+    parser.add_argument("--llama", action="store_true", help="refresh data/defillama.json only")
     args = parser.parse_args(argv)
     run_self_tests()
+    if args.llama:
+        return refresh_defillama(datetime.now(timezone.utc))
     if args.check:
         if not OUT.is_file():
             print(f"missing {OUT}", file=sys.stderr)
@@ -1010,6 +1264,10 @@ def main(argv: list[str]) -> int:
         return 1
     print_summary(written)
     print(f"wrote {OUT}", flush=True)
+    try:
+        refresh_defillama(now)
+    except Exception as exc:  # noqa: BLE001
+        print(f"defillama skipped: {exc}", file=sys.stderr, flush=True)
     return 0
 
 

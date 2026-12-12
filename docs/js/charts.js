@@ -1,5 +1,45 @@
 const DAY = 86400000;
-const PALETTE = ["#8a8175", "#3f7f78", "#8d7394", "#6e7f5a", "#a9845a", "#5d6e94", "#8a6a62", "#4f7d6d"];
+
+function seriesColor(index) {
+  return cssVar(`--series-${(index % 8) + 1}`);
+}
+
+function chartType(width) {
+  const size = width < 300 ? 10 : width < 570 ? 11 : 12;
+  const face = cssVar("--font-mono");
+  return { size, font: `${size}px ${face}` };
+}
+
+function withAlpha(color, alpha) {
+  return `${color}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+}
+
+function fillUnder(ctx, segs, xOf, yOf, bottom, color) {
+  ctx.save();
+  for (const seg of segs) {
+    if (seg.length < 2) continue;
+    const top = Math.min(...seg.map((p) => yOf(p.v)));
+    const grad = ctx.createLinearGradient(0, top, 0, bottom);
+    grad.addColorStop(0, withAlpha(color, 0.32));
+    grad.addColorStop(1, withAlpha(color, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(xOf(seg[0].t), bottom);
+    for (const p of seg) ctx.lineTo(xOf(p.t), yOf(p.v));
+    ctx.lineTo(xOf(seg[seg.length - 1].t), bottom);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function strokeGlow(ctx, segs, xOf, yOf, color, width) {
+  ctx.save();
+  ctx.shadowColor = withAlpha(color, 0.35);
+  ctx.shadowBlur = 6;
+  strokeSegs(ctx, segs, xOf, yOf, color, width);
+  ctx.restore();
+}
 
 export const HALVINGS = [
   { id: 1, date: "2012-11-28" },
@@ -9,8 +49,7 @@ export const HALVINGS = [
 ];
 
 export function cssVar(name) {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || "#1c1915";
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#102033";
 }
 
 function prep(canvas) {
@@ -23,10 +62,11 @@ function prep(canvas) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  ctx.font = "12px Inter, Liberation Sans, sans-serif";
+  const type = chartType(w);
+  ctx.font = type.font;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  return { ctx, w, h };
+  return { ctx, w, h, fontSize: type.size };
 }
 
 function parseT(d) {
@@ -99,8 +139,9 @@ function yearTicks(t0, t1, plotW) {
   const y1 = new Date(t1).getUTCFullYear();
   const span = Math.max(1, y1 - y0);
   let step = 1;
-  if (plotW < 520 || span > 10) step = 2;
-  if (span > 18) step = 4;
+  if ((plotW < 520 && span > 5) || span > 10) step = 2;
+  if ((plotW < 420 && span > 10) || span > 18) step = 4;
+  while (plotW * step / span < 37) step++;
   const ticks = [];
   for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
     const t = Date.UTC(y, 0, 1);
@@ -121,17 +162,20 @@ function logTicks(min, max) {
     }
     p *= 10;
   }
+  if (ticks.length > 10) return ticks.filter((v) => Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-6);
   if (ticks.length > 6) return ticks.filter((_, i) => i % 2 === 0);
   return ticks;
 }
 
 export function fmtAxisPrice(v) {
   const abs = Math.abs(v);
-  if (abs >= 1000) return abs.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  if (abs >= 100) return abs.toFixed(0);
-  if (abs >= 1) return abs.toFixed(2);
-  if (abs >= 0.01) return abs.toFixed(4);
-  return abs.toPrecision(2);
+  let text;
+  if (abs >= 1000) text = abs.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  else if (abs >= 100) text = abs.toFixed(0);
+  else if (abs >= 1) text = abs.toFixed(2);
+  else if (abs >= 0.01) text = abs.toFixed(4);
+  else text = abs.toPrecision(2);
+  return text.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
 function fmtSigned(v, digits = 1) {
@@ -142,7 +186,8 @@ function fmtSigned(v, digits = 1) {
 
 function gridH(ctx, yOf, values, x0, x1, label) {
   ctx.save();
-  ctx.strokeStyle = cssVar("--line");
+  ctx.strokeStyle = cssVar("--grid");
+  ctx.setLineDash([2, 4]);
   ctx.fillStyle = cssVar("--muted");
   ctx.lineWidth = 1;
   ctx.textAlign = "right";
@@ -158,12 +203,38 @@ function gridH(ctx, yOf, values, x0, x1, label) {
   ctx.restore();
 }
 
-function xLabels(ctx, ticks, xOf, y1) {
+function xLabels(ctx, ticks, xOf, y1, y0) {
   ctx.save();
   ctx.fillStyle = cssVar("--muted");
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  for (const tick of ticks) ctx.fillText(tick.label, xOf(tick.t), y1 + 6);
+  ctx.strokeStyle = cssVar("--grid");
+  ctx.setLineDash([2, 5]);
+  ctx.lineWidth = 0.8;
+  for (const tick of ticks) {
+    const x = xOf(tick.t);
+    ctx.beginPath();
+    ctx.moveTo(x, y0);
+    ctx.lineTo(x, y1);
+    ctx.stroke();
+    ctx.fillText(tick.label, x, y1 + 9);
+  }
+  ctx.restore();
+}
+
+function dayLabels(f, dayTicks, xOfDay) {
+  const { ctx, y1 } = f;
+  ctx.save();
+  ctx.fillStyle = cssVar("--muted");
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  let prev = -Infinity;
+  for (const d of dayTicks) {
+    const x = xOfDay(d);
+    if (x - prev < f.fontSize * 3) continue;
+    ctx.fillText(String(d), x, y1 + 9);
+    prev = x;
+  }
   ctx.restore();
 }
 
@@ -173,12 +244,24 @@ function installTip(canvas) {
   const tip = document.createElement("div");
   tip.className = "tip";
   tip.hidden = true;
-  canvas.parentElement.appendChild(tip);
+  const guide = document.createElement("div");
+  guide.className = "hairline";
+  guide.hidden = true;
+  canvas.parentElement.append(guide, tip);
   const hide = () => {
-    tip.hidden = true;
+    guide.hidden = tip.hidden = true;
   };
-  canvas.addEventListener("pointerleave", hide);
-  canvas.addEventListener("pointermove", (ev) => {
+  // Keep a tapped reading visible briefly after the finger lifts.
+  let dismiss;
+  canvas.addEventListener("pointerleave", (ev) => {
+    if (ev.pointerType === "touch") dismiss = setTimeout(hide, 2400);
+    else hide();
+  });
+  canvas.addEventListener("pointercancel", hide);
+  canvas.addEventListener("pointerdown", show);
+  canvas.addEventListener("pointermove", show);
+  function show(ev) {
+    clearTimeout(dismiss);
     const hit = canvas._hit;
     if (!hit || !hit.points.length) return hide();
     const rect = canvas.getBoundingClientRect();
@@ -197,11 +280,14 @@ function installTip(canvas) {
     }
     tip.textContent = hit.format(hit.points[best]);
     tip.hidden = false;
-    const flip = x > rect.width * 0.62;
-    tip.style.left = `${x}px`;
-    tip.style.top = `${y}px`;
-    tip.style.transform = flip ? "translate(-110%, -120%)" : "translate(12px, -120%)";
-  });
+    const left = x + tip.offsetWidth + 14 <= rect.width ? x + 12 : x - tip.offsetWidth - 12;
+    tip.style.left = `${Math.max(0, left)}px`;
+    tip.style.top = `${Math.max(0, Math.min(rect.height - tip.offsetHeight, y - tip.offsetHeight / 2))}px`;
+    guide.hidden = false;
+    guide.style.left = `${x}px`;
+    guide.style.top = `${hit.y0}px`;
+    guide.style.height = `${hit.y1 - hit.y0}px`;
+  }
 }
 
 export function runningDrawdown(closes) {
@@ -229,10 +315,11 @@ export function rollingSma(values, window = 1400) {
 function frame(canvas) {
   const box = prep(canvas);
   if (!box) return null;
-  const padL = 62;
-  const padR = 10;
-  const padT = 12;
-  const padB = 26;
+  const isPercent = /water|bears/.test(canvas.id);
+  const padL = Math.ceil(box.fontSize * (isPercent ? 3.9 : 5.5));
+  const padR = box.w < 500 ? 15 : 19;
+  const padT = canvas.id === "chart-price" ? 21 : 12;
+  const padB = box.fontSize + 13;
   return {
     ...box,
     x0: padL,
@@ -242,7 +329,25 @@ function frame(canvas) {
   };
 }
 
-export function drawPriceChart(canvas, coin) {
+function endpoint(ctx, x, y, color, label = "") {
+  ctx.save();
+  ctx.fillStyle = withAlpha(color, 0.22);
+  ctx.beginPath();
+  ctx.arc(x, y, 7, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 3, 0, 2 * Math.PI);
+  ctx.fill();
+  if (label) {
+    const maxX = ctx.canvas.clientWidth - ctx.measureText(label).width - 3;
+    ctx.textAlign = "left";
+    ctx.fillText(label, Math.max(0, Math.min(maxX, x - ctx.measureText(label).width / 2)), y - 12);
+  }
+  ctx.restore();
+}
+
+export function drawPriceChart(canvas, coin, formatPrice = fmtAxisPrice) {
   const f = frame(canvas);
   if (!f) return;
   const { ctx, x0, x1, y0, y1 } = f;
@@ -268,7 +373,10 @@ export function drawPriceChart(canvas, coin) {
   const yMax = Math.exp(logMax + pad);
   const yOf = yLog(yMin, yMax, y0, y1);
 
-  ctx.fillStyle = cssVar("--shade");
+  const bands = ctx.createLinearGradient(0, y0, 0, y1);
+  bands.addColorStop(0, cssVar("--shade"));
+  bands.addColorStop(1, withAlpha(cssVar("--down"), 0.025));
+  ctx.fillStyle = bands;
   for (const cycle of coin.cycles) {
     if (cycle.dd_pct > -30) continue;
     const xa = xOf(parseT(cycle.peak_date));
@@ -276,13 +384,16 @@ export function drawPriceChart(canvas, coin) {
     ctx.fillRect(Math.min(xa, xb), y0, Math.max(1, Math.abs(xb - xa)), y1 - y0);
   }
   gridH(ctx, yOf, logTicks(yMin, yMax), x0, x1, fmtAxisPrice);
-  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1);
+  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1, y0);
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
   ctx.clip();
-  strokeSegs(ctx, segments(coin.dates, coin.closes), xOf, yOf, cssVar("--ink"), 1.45);
+  const priceSegs = segments(coin.dates, coin.closes);
+  const priceColor = cssVar("--accent");
+  fillUnder(ctx, priceSegs, xOf, yOf, y1, priceColor);
+  strokeGlow(ctx, priceSegs, xOf, yOf, priceColor, f.w < 520 ? 1.05 : 1.45);
   const smaDates = [];
   const smaVals = [];
   for (let i = 0; i < sma.length; i++) {
@@ -291,9 +402,13 @@ export function drawPriceChart(canvas, coin) {
       smaVals.push(sma[i]);
     }
   }
-  strokeSegs(ctx, segments(smaDates, smaVals), xOf, yOf, cssVar("--ma"), 1.4);
+  strokeSegs(ctx, segments(smaDates, smaVals), xOf, yOf, cssVar("--ma"), 1.9);
   ctx.restore();
 
+  endpoint(ctx, x1, yOf(coin.closes.at(-1)), priceColor);
+  if (coin.ath) {
+    endpoint(ctx, xOf(parseT(coin.ath.date)), yOf(coin.ath.close), cssVar("--ink"), `ATH ${formatPrice(coin.ath.close)}`);
+  }
   const dd = runningDrawdown(coin.closes);
   canvas._hit = {
     x0, x1, y0, y1, t0, t1,
@@ -305,8 +420,8 @@ export function drawPriceChart(canvas, coin) {
       sma: sma[i],
     })),
     format(p) {
-      const smaTxt = p.sma == null ? "" : `\nSMA ${fmtAxisPrice(p.sma)}`;
-      return `${p.date}\n${fmtAxisPrice(p.close)}\n${fmtSigned(p.dd)}${smaTxt}`;
+      const smaTxt = p.sma == null ? "" : `\nSMA ${formatPrice(p.sma)}`;
+      return `${p.date}\n${formatPrice(p.close)}\n${fmtSigned(p.dd)}${smaTxt}`;
     },
   };
   installTip(canvas);
@@ -328,7 +443,7 @@ function drawDdSeries(canvas, dates, dd) {
   const step = min < -60 ? 20 : 10;
   for (let v = 0; v >= min; v -= step) ticks.push(v);
   gridH(ctx, yOf, ticks, x0, x1, (v) => fmtSigned(v, 0));
-  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1);
+  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1, y0);
 
   const segs = segments(dates, dd, 3);
   ctx.save();
@@ -336,7 +451,10 @@ function drawDdSeries(canvas, dates, dd) {
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
   ctx.clip();
   const zero = yOf(0);
-  ctx.fillStyle = cssVar("--shade");
+  const fill = ctx.createLinearGradient(0, y0, 0, y1);
+  fill.addColorStop(0, withAlpha(cssVar("--down"), 0.68));
+  fill.addColorStop(1, withAlpha(cssVar("--down"), 0.10));
+  ctx.fillStyle = fill;
   for (const seg of segs) {
     if (seg.length < 2) continue;
     ctx.beginPath();
@@ -346,8 +464,9 @@ function drawDdSeries(canvas, dates, dd) {
     ctx.closePath();
     ctx.fill();
   }
-  strokeSegs(ctx, segs, xOf, yOf, cssVar("--down"), 1.35);
+  strokeGlow(ctx, segs, xOf, yOf, cssVar("--down"), f.w < 520 ? 1 : 1.35);
   ctx.restore();
+  endpoint(ctx, x1, yOf(dd.at(-1)), cssVar("--down"));
   canvas._hit = {
     x0, x1, y0, y1, t0, t1,
     points: dates.map((date, i) => ({ t: times[i], date, dd: dd[i] })),
@@ -368,7 +487,7 @@ export function bearSeries(coin) {
     endDate: c.recover_date,
     dd: c.dd_pct,
     current: false,
-    color: PALETTE[i % PALETTE.length],
+    color: seriesColor(i),
   }));
   if (coin.current_dd_pct <= -1) {
     items.push({
@@ -429,12 +548,7 @@ export function drawBears(canvas, coin, highlight) {
   if (max > 8) ticks.push(Math.round(max / 10) * 10);
   gridH(ctx, yOf, ticks.filter((v) => v <= max), x0, x1, (v) => fmtSigned(v, 0));
   const dayTicks = [0, 90, 180, 365, 540, 730, 1095, 1460].filter((d) => d <= maxDay);
-  ctx.save();
-  ctx.fillStyle = cssVar("--muted");
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  for (const d of dayTicks) ctx.fillText(String(d), xOfDay(d), y1 + 6);
-  ctx.restore();
+  dayLabels(f, dayTicks, xOfDay);
 
   ctx.save();
   ctx.beginPath();
@@ -527,18 +641,13 @@ export function drawHalving(canvas, coin) {
   const xOfDay = (day) => x0 + (day / maxDay) * (x1 - x0);
   gridH(ctx, yOf, logTicks(min / (1 + pad), max * (1 + pad)), x0, x1, (v) => `${fmtAxisPrice(v)}×`);
   const dayTicks = [0, 180, 365, 730, 1095].filter((d) => d <= maxDay);
-  ctx.save();
-  ctx.fillStyle = cssVar("--muted");
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  for (const d of dayTicks) ctx.fillText(String(d), xOfDay(d), y1 + 6);
-  ctx.restore();
+  dayLabels(f, dayTicks, xOfDay);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
   ctx.clip();
   eras.forEach((era, i) => {
-    ctx.strokeStyle = era.current ? cssVar("--ink") : PALETTE[i % PALETTE.length];
+    ctx.strokeStyle = era.current ? cssVar("--ink") : seriesColor(i);
     ctx.lineWidth = era.current ? 2.2 : 1.25;
     ctx.beginPath();
     era.points.forEach((p, k) => {
@@ -631,4 +740,59 @@ export function drawRatio(canvas, ratio) {
 
 export function drawRatioWater(canvas, ratio, summary) {
   drawDdSeries(canvas, ratio.dates, summary.ddSeries);
+}
+
+function fmtAxisUsd(v) {
+  const abs = Math.abs(v);
+  if (abs >= 1e12) return `${(abs / 1e12).toFixed(1)}T`;
+  if (abs >= 1e9) return `${(abs / 1e9).toFixed(abs >= 10e9 ? 0 : 1)}B`;
+  if (abs >= 1e6) return `${(abs / 1e6).toFixed(0)}M`;
+  return fmtAxisPrice(abs);
+}
+
+export function drawTvl(canvas, series) {
+  const f = frame(canvas);
+  if (!f || !series?.history?.length) return;
+  const { ctx, x0, x1, y0, y1 } = f;
+  const dates = series.history.map((p) => p.date);
+  const values = series.history.map((p) => p.tvl);
+  const times = dates.map(parseT);
+  const t0 = times[0];
+  const t1 = times[times.length - 1];
+  const xOf = xScale(t0, t1, x0, x1);
+  let min = Infinity;
+  let max = -Infinity;
+  for (const v of values) {
+    if (v > 0 && v < min) min = v;
+    if (v > max) max = v;
+  }
+  if (!(max > min)) return;
+  const logMin = Math.log(min);
+  const logMax = Math.log(max);
+  const pad = Math.max(0.04, (logMax - logMin) * 0.08);
+  const yMin = Math.exp(logMin - pad);
+  const yMax = Math.exp(logMax + pad);
+  const yOf = yLog(yMin, yMax, y0, y1);
+  gridH(ctx, yOf, logTicks(yMin, yMax), x0, x1, fmtAxisUsd);
+  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1, y0);
+  // The TVL curve is sampled weekly, with the peak and latest days retained.
+  const segs = segments(dates, values, 7);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, x1 - x0, y1 - y0);
+  ctx.clip();
+  const color = cssVar("--accent");
+  fillUnder(ctx, segs, xOf, yOf, y1, color);
+  strokeGlow(ctx, segs, xOf, yOf, color, 1.7);
+  ctx.restore();
+  const peak = series.peak > 0 ? series.peak : max;
+  canvas._hit = {
+    x0, x1, y0, y1, t0, t1,
+    points: dates.map((date, i) => ({ t: times[i], date, tvl: values[i] })),
+    format(p) {
+      const dd = (p.tvl / peak - 1) * 100;
+      return `${p.date}\n${fmtAxisUsd(p.tvl)}\n${fmtSigned(dd)}`;
+    },
+  };
+  installTip(canvas);
 }
