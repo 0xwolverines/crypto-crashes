@@ -1,3 +1,4 @@
+import { icon, tokenIcon, gauge, sparkline } from "./visuals.js";
 import { getLang, initLang, setLang, t } from "./i18n.js";
 import {
   bearSeries,
@@ -155,7 +156,7 @@ function applyTheme(mode) {
   if (meta) meta.content = theme;
   document.documentElement.dataset.theme = theme;
   const color = document.querySelector('meta[name="theme-color"]');
-  if (color) color.content = theme === "dark" ? "#050811" : "#e7eef6";
+  if (color) color.content = theme === "dark" ? "#060b12" : "#edf3f8";
 }
 
 function initTheme() {
@@ -217,7 +218,7 @@ function fgLabel(name) {
   return value === key ? name : value;
 }
 
-function fgDot(v) {
+function fgClass(v) {
   if (v == null) return "";
   if (v <= 45) return "fg-fear";
   if (v >= 55) return "fg-greed";
@@ -228,102 +229,152 @@ function liveQuote(id) {
   return state.live[id] || null;
 }
 
+const sections = [
+  ["top", "navMarket"], ["detail", "navAnalysis"], ["defi", "navDefi"], ["method", "navMethod"],
+];
+
 function paintHeader() {
   const data = state.data;
   const dark = document.documentElement.dataset.theme === "dark";
-  const fg = data.fear_greed;
+  const themeLabel = esc(t(dark ? "themeToLight" : "themeToDark"));
   document.title = t("meta.title");
   const desc = document.querySelector('meta[name="description"]');
   if (desc) desc.setAttribute("content", t("meta.desc"));
-  const stamp = fg
-    ? `<aside class="stamp glass">
-        <div class="lbl"><span class="dot pulse ${fgDot(fg.value)}" aria-hidden="true"></span>${esc(t("fgTitle"))}</div>
-        <b>${esc(String(fg.value))}</b>
-        <div class="sub">${esc(fgLabel(fg.classification))}</div>
-        <div class="sub">${fg.previous_value == null ? "" : esc(t("fgYesterday", { value: fg.previous_value }))}</div>
-      </aside>`
-    : `<aside class="stamp glass"><div class="lbl">${esc(t("fgTitle"))}</div><div class="sub">${esc(t("fgUnavailable"))}</div></aside>`;
-  const buttons = data.order.map((id) => {
-    const q = liveQuote(id);
-    const chgClass = q && q.chg < 0 ? "down" : q && q.chg > 0 ? "up" : "";
-    const coin = data.coins[id];
-    const ddClass = coin.current_dd_pct < 0 ? "down" : coin.current_dd_pct > 0 ? "up" : "";
-    return `<button type="button" class="quote" data-pick="${esc(id)}"${id === state.coin ? ' aria-current="true"' : ""}>
-      <span class="quote-line"><span class="sym">${id === state.coin ? '<span class="dot pulse" aria-hidden="true"></span>' : ""}${esc(id)}</span><span class="px" data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : t("livePending"))}</span></span>
-      <span class="qname">${esc(coinName(coin))}</span>
-      <span class="quote-line"><span class="chg ${chgClass}" data-live-chg="${esc(id)}">${q && q.chg != null ? esc(fmtPct(q.chg)) : ""}</span><span class="dd ${ddClass}">${esc(fmtPct(coin.current_dd_pct))}</span></span>
-    </button>`;
-  }).join("");
   document.getElementById("top").innerHTML = `
     <div class="mast-top">
-      <div class="mast-copy">
-        <h1>${esc(t("title"))}</h1>
-      </div>
+      <h1><img src="favicon.svg" alt="" width="40" height="32">${esc(t("title"))}</h1>
+      <nav class="section-nav" aria-label="${esc(t("marketNav"))}">
+        ${sections.map(([id, key]) => `<button type="button" data-jump="${id}">${esc(t(key))}</button>`).join("")}
+      </nav>
       <div class="tools">
+        <time datetime="${esc(data.history_through)}" title="${esc(t("kicker"))}">${icon("calendar")}${esc(data.history_through)} UTC</time>
         <div class="seg" role="group" aria-label="${esc(t("langName"))}">
           <button type="button" data-lang-set="zh" aria-pressed="${getLang() === "zh"}">中文</button>
           <button type="button" data-lang-set="en" aria-pressed="${getLang() === "en"}">EN</button>
         </div>
-        <button type="button" class="theme-btn" id="theme">${esc(dark ? t("themeToLight") : t("themeToDark"))}</button>
+        <button type="button" class="theme-btn" id="theme" aria-label="${themeLabel}" title="${themeLabel}">${icon(dark ? "sun" : "moon")}</button>
       </div>
+    </div>`;
+}
+
+function quoteHtml(id) {
+  const coin = state.data.coins[id];
+  const q = liveQuote(id);
+  const label = `${id} · ${coinName(coin)} · ${t("colDd")} ${fmtPct(coin.current_dd_pct)}`;
+  return `<button type="button" class="quote" data-pick="${esc(id)}" aria-label="${esc(label)}"${id === state.coin ? ' aria-current="true"' : ""}>
+    ${tokenIcon(id)}
+    <span class="sym">${esc(id)}</span>
+    <span class="dd ${coin.current_dd_pct < 0 ? "down" : ""}">${esc(fmtPct(coin.current_dd_pct))}</span>
+    <span class="quote-pop">
+      <b>${esc(coinName(coin))}</b> · ${esc(t("tableLive"))}
+      <span class="quote-line"><span data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : missingQuote())}</span>
+        <span class="chg ${q?.chg < 0 ? "down" : q?.chg > 0 ? "up" : ""}" data-live-chg="${esc(id)}">${q?.chg == null ? "" : esc(fmtPct(q.chg))}</span>
+      </span>
+    </span>
+  </button>`;
+}
+
+function missingQuote() {
+  return t(state.liveStatus === "loading" ? "livePending" : "liveNa");
+}
+
+function paintMarket() {
+  const coin = current();
+  const fg = state.data.fear_greed;
+  const metrics = [
+    ["high", "colAth", fmtPx(coin.ath.close)],
+    ["calendar", "colDays", String(coin.days_since_ath)],
+    ["fall", "colMax", fmtPct(coin.max_dd.dd_pct)],
+  ];
+  document.getElementById("market").innerHTML = `
+    <div class="quotes glass" role="group" aria-label="${esc(t("quotesLabel"))}">
+      ${state.data.order.map(quoteHtml).join("")}
     </div>
-    <p class="prose">${esc(t("deck"))}</p>
-    <p class="prose">${esc(t("kicker"))}</p>
-    <div class="mast-meta">
-      <p class="asof">${esc(t("asof", {
-        through: data.history_through,
-        utc: data.generated_at_utc,
-        bj: data.generated_at_beijing,
-      }))}</p>
-      ${stamp}
-    </div>
-    <p class="note">${esc(t("tickerNote"))}</p>
-    <p id="ticker-status" class="note">${state.liveStatus === "error" ? esc(t("tickerError")) : ""}</p>
-    <div class="quotes" role="group" aria-label="${esc(t("quotesLabel"))}">${buttons}</div>
-  `;
+    <div class="terminal">
+      <section class="price-panel glass">
+        <div class="chart-head">
+          <div class="asset">
+            ${tokenIcon(coin.id)}
+            <div><h2>${esc(coinName(coin))}</h2><span>${esc(coin.id)} / ${esc(coin.quote)}</span></div>
+            <div class="close"><strong>${esc(fmtPx(coin.last.close))}</strong><span>${esc(t("daily"))} <time>${esc(coin.last.date)} UTC</time></span></div>
+          </div>
+          <div class="keys">
+            <span>${esc(t("close"))}</span><span>${esc(t("shortMa"))}</span>
+            <span>${esc(t("band"))}</span><span>${esc(t("log"))}</span>
+          </div>
+        </div>
+        <div class="chart-card"><canvas class="chart" id="chart-price" role="img" aria-label="${esc(t("sectionPrice"))}" aria-describedby="price-note"></canvas></div>
+        <div class="readings">
+          ${metrics.map(([glyph, key, val]) => `<div>${icon(glyph)}<span>${esc(t(key))}</span><b class="${key === "colMax" ? "down" : ""}">${esc(val)}</b></div>`).join("")}
+        </div>
+      </section>
+      <aside class="sentiment glass">
+        <div class="panel-head"><h2>${icon("gauge")}${esc(t("fgTitle"))}</h2><span>${fg?.previous_value == null ? "" : esc(t("fgYesterday", { value: fg.previous_value }))}</span></div>
+        ${fg?.value == null ? `<p class="note">${esc(t("fgUnavailable"))}</p>` : `
+          <div class="meter">
+            ${gauge(fg.value)}
+            <div class="reading"><b>${esc(fg.value)}</b><span class="${fgClass(fg.value)}">${esc(fgLabel(fg.classification))}</span></div>
+          </div>`}
+      </aside>
+      <section class="water-panel glass">
+        <div class="panel-head"><h2>${icon("fall")}${esc(t("colDd"))}</h2><span>${esc(coin.id)}</span></div>
+        <strong class="down">${esc(fmtPct(coin.current_dd_pct))}</strong>
+        <div class="chart-card"><canvas class="chart" id="chart-water" role="img" aria-label="${esc(t("sectionWater"))}" aria-describedby="water-note"></canvas></div>
+      </section>
+    </div>`;
 }
 
 function paintOverview() {
-  const rows = state.data.order.map((id) => {
-    const c = state.data.coins[id];
+  const data = state.data;
+  const rows = data.order.map((id) => {
+    const c = data.coins[id];
     const q = liveQuote(id);
     const vsClass = c.vs_sma_pct > 0 ? "up" : c.vs_sma_pct < 0 ? "down" : "";
+    const chgClass = q?.chg < 0 ? "down" : q?.chg > 0 ? "up" : "";
     return `<tr data-coin="${esc(id)}" aria-selected="${id === state.coin}">
-      <th scope="row"><button type="button" class="rowlink" data-pick="${esc(id)}"><span class="name">${esc(id)}<small>${esc(coinName(c))}</small></span></button></th>
-      <td data-label="${esc(t("colLive"))}" data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : t("livePending"))}</td>
-      <td data-label="${esc(t("colAth"))}">${esc(fmtPx(c.ath.close))}<span class="subl">${esc(c.ath.date)}</span></td>
-      <td data-label="${esc(t("colDd"))}" class="${c.current_dd_pct < 0 ? "down" : ""}">${esc(fmtPct(c.current_dd_pct))}</td>
-      <td data-label="${esc(t("colMax"))}" class="down">${esc(fmtPct(c.max_dd.dd_pct))}<span class="subl">${esc(c.max_dd.trough_date.slice(0, 4))}</span></td>
-      <td data-label="${esc(t("colDays"))}">${esc(String(c.days_since_ath))}</td>
-      <td data-label="${esc(t("colMa"))}">${c.sma1400 == null ? "—" : esc(fmtPx(c.sma1400))}<span class="subl ${vsClass}">${c.vs_sma_pct == null ? "—" : esc(fmtPct(c.vs_sma_pct))}</span></td>
-      <td data-label="${esc(t("colStart"))}">${esc(c.start)}</td>
+      <th scope="row"><button type="button" class="rowlink" data-pick="${esc(id)}" title="${esc(coinName(c))}">${tokenIcon(id)}${esc(id)}</button></th>
+      <td>${sparkline(c)}</td>
+      <td>${esc(fmtPx(c.last.close))}</td>
+      <td><span data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : missingQuote())}</span>
+        <span class="chg ${chgClass}" data-live-chg="${esc(id)}">${q?.chg == null ? "" : esc(fmtPct(q.chg))}</span></td>
+      <td>${esc(fmtPx(c.ath.close))}<span class="subl">${esc(c.ath.date)}</span></td>
+      <td class="${c.current_dd_pct < 0 ? "down" : ""}">${esc(fmtPct(c.current_dd_pct))}<i class="bar" style="--fill:${Math.min(100, Math.abs(c.current_dd_pct))}%"></i></td>
+      <td class="down">${esc(fmtPct(c.max_dd.dd_pct))}<span class="subl">${esc(c.max_dd.trough_date.slice(0, 4))}</span></td>
+      <td>${esc(c.days_since_ath)}</td>
+      <td>${c.sma1400 == null ? "—" : esc(fmtPx(c.sma1400))}<span class="subl ${vsClass}">${c.vs_sma_pct == null ? "—" : esc(fmtPct(c.vs_sma_pct))}</span></td>
+      <td>${esc(c.start)}</td>
     </tr>`;
   }).join("");
+  const columns = ["colCoin", "spark", "close", "tableLive", "colAth", "colDd", "peakMax", "colDays", "shortMa", "colStart"];
   document.getElementById("overview").innerHTML = `
-    <div class="block">
-      <h2 id="overview-heading">${esc(t("overviewTitle"))}</h2>
-      <p class="note">${esc(t("overviewNote"))}</p>
-      <div class="table-frame">
-        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="overview-heading">
-          <table>
-            <thead>
-              <tr>
-                <th>${esc(t("colCoin"))}</th>
-                <th>${esc(t("colLive"))}</th>
-                <th>${esc(t("colAth"))}</th>
-                <th>${esc(t("colDd"))}</th>
-                <th>${esc(t("colMax"))}</th>
-                <th>${esc(t("colDays"))}</th>
-                <th>${esc(t("colMa"))}<span class="subl">${esc(t("colVs"))}</span></th>
-                <th>${esc(t("colStart"))}</th>
-              </tr>
-            </thead>
-            <tbody>${rows}</tbody>
-            <caption>${esc(t("tableCaption"))}</caption>
-          </table>
-        </div>
+    <div class="glass comparison">
+      <div class="panel-head"><h2 id="overview-heading">${icon("table")}${esc(t("overviewTitle"))}</h2>
+        <span id="ticker-status" role="status">${state.liveStatus === "error" ? esc(t("tickerError")) : ""}</span>
       </div>
+      <div class="table-scroll" tabindex="0" role="region" aria-labelledby="overview-heading">
+        <table>
+          <caption>${esc(t("tableCaption"))}</caption>
+          <thead><tr>${columns.map(key => `<th scope="col">${esc(t(key))}${key === "close" ? " (USDT)" : ""}${key === "shortMa" ? `<span class="subl">${esc(t("colVs"))}</span>` : ""}</th>`).join("")}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+      <details class="data-notes">
+        <summary>${esc(t("marketInfo"))}</summary>
+        <p>${esc(t("deck"))}</p>
+        <p>${esc(t("overviewNote"))}</p>
+        <p>${esc(t("tickerNote"))}</p>
+        <p id="price-note">${esc(t("priceNote"))}</p>
+        <p id="water-note">${esc(t("waterNote"))}</p>
+        <p class="asof">${esc(t("asof", { through: data.history_through, utc: data.generated_at_utc, bj: data.generated_at_beijing }))}</p>
+      </details>
     </div>`;
+}
+
+function revealSelection(selector) {
+  const rail = document.querySelector(selector);
+  const active = rail.querySelector('[aria-current="true"]');
+  if (!active || rail.scrollWidth <= rail.clientWidth) return;
+  rail.scrollLeft = active.offsetLeft - (rail.clientWidth - active.offsetWidth) / 2;
 }
 
 function paintPills() {
@@ -610,7 +661,7 @@ function sampleHtml(coin) {
     `<li><a href="${esc(src.href)}" rel="noopener noreferrer">${esc(src.name)}</a> · ${esc(src.from)} → ${esc(src.to)}</li>`
   ).join("");
   return `
-    <div class="sample glass">
+    <div class="sample">
       <h3>${esc(t("sampleTitle"))}</h3>
       <p>${esc(t("sampleBody", {
         start: coin.start,
@@ -691,7 +742,7 @@ function bearsBlock(coin) {
       : `${it.peakDate.slice(0, 7)} ${fmtPct(it.dd)}`;
     const color = it.current ? "var(--down)" : it.color;
     const on = state.highlight === it.id ? " on" : "";
-    return `<li><button type="button" class="${on}" data-bear="${esc(it.id)}"><i class="swatch" style="background:${color}"></i>${esc(label)}</button></li>`;
+    return `<li><button type="button" class="${on}" aria-pressed="${!!on}" data-bear="${esc(it.id)}"><i class="swatch" style="background:${color}"></i>${esc(label)}</button></li>`;
   }).join("");
   return `
     <p class="note">${esc(t("bearsNote"))}</p>
@@ -756,6 +807,7 @@ function paintDetail() {
   const sort = state.cardSort;
   document.getElementById("detail").innerHTML = `
     <header class="coinhead">
+      ${tokenIcon(coin.id)}
       <div>
         <h2>${esc(coinName(coin))}</h2>
         <p class="pair">${esc(coinAlt(coin))} · ${esc(t("pair", { symbol: coin.symbol, quote: coin.quote }))}</p>
@@ -763,7 +815,7 @@ function paintDetail() {
     </header>
     <div class="live-line" id="live-line">${liveLineHtml(coin)}</div>
     <section class="block">
-      <h2>${esc(t("sectionFacts"))}</h2>
+      <h2>${icon("trace")}${esc(t("sectionFacts"))}</h2>
       ${factHtml(coin)}
     </section>
     <section class="block">
@@ -771,16 +823,6 @@ function paintDetail() {
       <p class="note">${esc(t("ladderNote"))}</p>
       <div id="ladder-mount">${ladderHtml(coin)}</div>
       ${riskHtml(coin)}
-    </section>
-    <section class="block">
-      <h2>${esc(t("sectionPrice"))}</h2>
-      <p class="note">${esc(t("priceNote"))}</p>
-      <div class="chart-card"><canvas class="chart" id="chart-price" role="img" aria-label="${esc(t("sectionPrice"))}"></canvas></div>
-    </section>
-    <section class="block">
-      <h2>${esc(t("sectionWater"))}</h2>
-      <p class="note">${esc(t("waterNote"))}</p>
-      <div class="chart-card"><canvas class="chart" id="chart-water" role="img" aria-label="${esc(t("sectionWater"))}"></canvas></div>
     </section>
     <section class="block">
       <h2>${esc(t("sectionBears"))}</h2>
@@ -817,12 +859,11 @@ function paintDetail() {
       <h2>${esc(t("sectionDepth"))}</h2>
       <p class="note">${esc(t("depthNote"))}</p>
       ${depthHtml(coin)}
-    </section>
-    <section class="block">
-      <h2>${esc(t("sectionMethod"))}</h2>
-      ${sampleHtml(coin)}
-      ${methodHtml()}
     </section>`;
+  document.getElementById("method").innerHTML = `
+    <h2>${icon("book")}${esc(t("sectionMethod"))}</h2>
+    ${sampleHtml(coin)}
+    ${methodHtml()}`;
 }
 
 function paintDefi() {
@@ -830,11 +871,11 @@ function paintDefi() {
   if (!mount) return;
   const llama = state.llama;
   if (state.llamaStatus === "loading") {
-    mount.innerHTML = `<h2 id="defi-heading">${esc(t("defiTitle"))}</h2><p class="note">${esc(t("defiLoading"))}</p>`;
+    mount.innerHTML = `<h2 id="defi-heading">${icon("layers")}${esc(t("defiTitle"))}</h2><p class="note">${esc(t("defiLoading"))}</p>`;
     return;
   }
   if (!llama || !llama.tvl) {
-    mount.innerHTML = `<h2 id="defi-heading">${esc(t("defiTitle"))}</h2><p class="note">${esc(t("defiMissing"))}</p>`;
+    mount.innerHTML = `<h2 id="defi-heading">${icon("layers")}${esc(t("defiTitle"))}</h2><p class="note">${esc(t("defiMissing"))}</p>`;
     return;
   }
   const tvl = llama.tvl;
@@ -850,7 +891,7 @@ function paintDefi() {
   const chainRows = (tvl.chains || []).map((row) => {
     const share = tvl.current > 0 ? (row.tvl / tvl.current) * 100 : null;
     return `<tr>
-      <th scope="row">${esc(row.name)}<span class="subl">${esc(row.coin)}</span></th>
+      <th scope="row"><span class="chain">${tokenIcon(row.coin)}${esc(row.name)} <small>${esc(row.coin)}</small></span></th>
       <td data-label="${esc(t("defiColTvl"))}">${esc(fmtUsd(row.tvl))}</td>
       <td data-label="${esc(t("defiColShare"))}">${share == null ? "—" : esc(fmtPct(share).replace(/^\+/, ""))}</td>
     </tr>`;
@@ -923,13 +964,12 @@ function paintDefi() {
       </div></div>`
     : `<h3>${esc(t("defiHacks"))}</h3><p class="note">${esc(t("defiHacksDown"))}</p>`;
   mount.innerHTML = `
-    <h2 id="defi-heading">${esc(t("defiTitle"))}</h2>
+    <h2 id="defi-heading">${icon("layers")}${esc(t("defiTitle"))}</h2>
     <p class="prose">${esc(t("defiDeck"))}</p>
     <p class="asof">${esc(t("defiAsOf", { utc: llama.generated_at_utc, bj: llama.generated_at_beijing }))}</p>
     <p class="note"><a href="${esc(llama.source_url || "https://defillama.com")}" rel="noopener noreferrer">${esc(t("defiSource"))}</a></p>
     ${metrics}
-    ${chains}
-    ${curve}
+    ${tvl.ok ? `<div class="defi-pair"><section>${curve}</section><section>${chains}</section></div>` : ""}
     ${feeBlock}
     ${hackBlock}`;
 }
@@ -955,7 +995,7 @@ function drawAll() {
   const price = document.getElementById("chart-price");
   const water = document.getElementById("chart-water");
   const bears = document.getElementById("chart-bears");
-  if (price) drawPriceChart(price, coin);
+  if (price) drawPriceChart(price, coin, fmtPx);
   if (water) drawUnderwater(water, coin);
   const tvl = document.getElementById("chart-tvl");
   if (tvl && state.llama?.tvl?.ok) drawTvl(tvl, state.llama.tvl);
@@ -978,9 +1018,26 @@ function observeCharts() {
   document.querySelectorAll("canvas.chart").forEach((canvas) => ro.observe(canvas));
 }
 
-function scrollDetail() {
+function syncNavigation() {
+  const edge = document.getElementById("top").offsetHeight + 95;
+  const active = sections.filter(([id]) => document.getElementById(id).getBoundingClientRect().top <= edge).at(-1);
+  for (const btn of document.querySelectorAll("[data-jump]")) {
+    if (btn.dataset.jump === active?.[0]) {
+      if (!btn.hasAttribute("aria-current")) btn.setAttribute("aria-current", "location");
+    } else btn.removeAttribute("aria-current");
+  }
+}
+
+window.addEventListener("scroll", syncNavigation, { passive: true });
+
+function jumpTo(id) {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  document.getElementById("detail")?.scrollIntoView({
+  const target = document.getElementById(id);
+  if (id === "top") {
+    window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+    return;
+  }
+  target?.scrollIntoView({
     behavior: reduce ? "auto" : "smooth",
     block: "start",
   });
@@ -995,18 +1052,31 @@ function paint({ scroll = false } = {}) {
     : "";
   status.className = state.problems.length ? "banner" : "status";
   paintHeader();
+  paintMarket();
   paintOverview();
   paintPills();
   paintDetail();
   paintDefi();
   paintFooter();
+  revealSelection(".quotes");
+  revealSelection(".pills-bar");
   observeCharts();
   scheduleDraw();
-  if (scroll) scrollDetail();
-  else window.scrollTo(0, y);
+  syncNavigation();
+  if (scroll) {
+    const rail = scroll === "detail" ? "#pills" : ".quotes";
+    document.querySelector(`${rail} [aria-current]`)?.focus({ preventScroll: true });
+    jumpTo(scroll);
+  } else {
+    window.scrollTo(0, y);
+  }
 }
 
-function selectCoin(id) {
+// Keep #btc etc. as shareable coin links. Section navigation never overwrites them.
+let selectionTarget = "top";
+
+function selectCoin(id, target = "top") {
+  selectionTarget = target;
   if (!state.data?.coins[id]) return;
   const hash = `#${id.toLowerCase()}`;
   if (location.hash.toLowerCase() !== hash) {
@@ -1015,7 +1085,8 @@ function selectCoin(id) {
   }
   state.coin = id;
   state.highlight = null;
-  paint({ scroll: true });
+  paint({ scroll: selectionTarget });
+  selectionTarget = "top";
 }
 
 async function fetchLive() {
@@ -1083,23 +1154,30 @@ document.addEventListener("click", (ev) => {
     if (tr) selectCoin(tr.dataset.coin);
     return;
   }
+  if (btn.dataset.jump) {
+    jumpTo(btn.dataset.jump);
+    return;
+  }
   if (btn.dataset.langSet) {
     setLang(btn.dataset.langSet);
     paint();
+    document.querySelector("[data-lang-set][aria-pressed=true]").focus({ preventScroll: true });
     return;
   }
   if (btn.id === "theme") {
     toggleTheme();
     paint();
+    document.getElementById("theme").focus({ preventScroll: true });
     return;
   }
   if (btn.dataset.pick) {
-    selectCoin(btn.dataset.pick);
+    selectCoin(btn.dataset.pick, btn.closest("#pills") ? "detail" : "top");
     return;
   }
   if (btn.dataset.sort) {
     state.cardSort = btn.dataset.sort;
     paint();
+    document.querySelector("[data-sort][aria-pressed=true]").focus({ preventScroll: true });
     return;
   }
   if (btn.dataset.bear != null) {
@@ -1107,7 +1185,9 @@ document.addEventListener("click", (ev) => {
     const canvas = document.getElementById("chart-bears");
     if (canvas && current()) drawBears(canvas, current(), state.highlight);
     document.querySelectorAll("[data-bear]").forEach((node) => {
-      node.classList.toggle("on", node.dataset.bear === state.highlight);
+      const selected = node.dataset.bear === state.highlight;
+      node.classList.toggle("on", selected);
+      node.setAttribute("aria-pressed", String(selected));
     });
   }
 });
@@ -1121,12 +1201,13 @@ document.addEventListener("keydown", (ev) => {
 });
 
 window.addEventListener("hashchange", () => {
-  if (!state.data) return;
+  if (!state.data || location.hash === "#content") return;
   const id = coinFromHash();
   if (id === state.coin && location.hash) return;
   state.coin = id;
   state.highlight = null;
-  paint({ scroll: true });
+  paint({ scroll: selectionTarget });
+  selectionTarget = "top";
 });
 
 async function boot() {
@@ -1147,7 +1228,7 @@ async function boot() {
   state.problems = checkIntegrity(state.data);
   if (state.problems.length) console.error("data integrity", state.problems.join(", "));
   state.coin = coinFromHash();
-  paint({ scroll: Boolean(location.hash) });
+  paint();
   fetchLive();
   fetch("data/defillama.json", { cache: "no-cache" })
     .then((res) => {

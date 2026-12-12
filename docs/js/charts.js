@@ -4,17 +4,14 @@ function seriesColor(index) {
   return cssVar(`--series-${(index % 8) + 1}`);
 }
 
-function chartType() {
-  const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const size = Math.max(14, Math.round(root * 0.875));
+function chartType(width) {
+  const size = width < 300 ? 10 : width < 570 ? 11 : 12;
   const face = cssVar("--font-mono");
   return { size, font: `${size}px ${face}` };
 }
 
 function withAlpha(color, alpha) {
-  const match = String(color).match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/);
-  if (!match) return color;
-  return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+  return `${color}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
 }
 
 function fillUnder(ctx, segs, xOf, yOf, bottom, color) {
@@ -23,7 +20,7 @@ function fillUnder(ctx, segs, xOf, yOf, bottom, color) {
     if (seg.length < 2) continue;
     const top = Math.min(...seg.map((p) => yOf(p.v)));
     const grad = ctx.createLinearGradient(0, top, 0, bottom);
-    grad.addColorStop(0, withAlpha(color, 0.34));
+    grad.addColorStop(0, withAlpha(color, 0.32));
     grad.addColorStop(1, withAlpha(color, 0));
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -38,11 +35,10 @@ function fillUnder(ctx, segs, xOf, yOf, bottom, color) {
 
 function strokeGlow(ctx, segs, xOf, yOf, color, width) {
   ctx.save();
-  ctx.shadowColor = withAlpha(color, 0.85);
-  ctx.shadowBlur = 8;
-  strokeSegs(ctx, segs, xOf, yOf, color, width + 0.6);
-  ctx.restore();
+  ctx.shadowColor = withAlpha(color, 0.35);
+  ctx.shadowBlur = 6;
   strokeSegs(ctx, segs, xOf, yOf, color, width);
+  ctx.restore();
 }
 
 export const HALVINGS = [
@@ -52,21 +48,8 @@ export const HALVINGS = [
   { id: 4, date: "2024-04-20" },
 ];
 
-let colorProbe = null;
-
 export function cssVar(name) {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  if (!raw) return "#102033";
-  // Custom properties keep light-dark() unresolved. Canvas needs a computed color.
-  if (!raw.includes("light-dark(")) return raw;
-  if (!colorProbe) {
-    colorProbe = document.createElement("span");
-    colorProbe.setAttribute("aria-hidden", "true");
-    colorProbe.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
-    document.body.append(colorProbe);
-  }
-  colorProbe.style.color = `var(${name})`;
-  return getComputedStyle(colorProbe).color;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#102033";
 }
 
 function prep(canvas) {
@@ -79,7 +62,7 @@ function prep(canvas) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const type = chartType();
+  const type = chartType(w);
   ctx.font = type.font;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -156,8 +139,9 @@ function yearTicks(t0, t1, plotW) {
   const y1 = new Date(t1).getUTCFullYear();
   const span = Math.max(1, y1 - y0);
   let step = 1;
-  if (plotW < 520 || span > 10) step = 2;
-  if (plotW < 420 || span > 18) step = 4;
+  if ((plotW < 520 && span > 5) || span > 10) step = 2;
+  if ((plotW < 420 && span > 10) || span > 18) step = 4;
+  while (plotW * step / span < 37) step++;
   const ticks = [];
   for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
     const t = Date.UTC(y, 0, 1);
@@ -178,6 +162,7 @@ function logTicks(min, max) {
     }
     p *= 10;
   }
+  if (ticks.length > 10) return ticks.filter((v) => Math.abs(Math.log10(v) - Math.round(Math.log10(v))) < 1e-6);
   if (ticks.length > 6) return ticks.filter((_, i) => i % 2 === 0);
   return ticks;
 }
@@ -201,7 +186,8 @@ function fmtSigned(v, digits = 1) {
 
 function gridH(ctx, yOf, values, x0, x1, label) {
   ctx.save();
-  ctx.strokeStyle = cssVar("--line");
+  ctx.strokeStyle = cssVar("--grid");
+  ctx.setLineDash([2, 4]);
   ctx.fillStyle = cssVar("--muted");
   ctx.lineWidth = 1;
   ctx.textAlign = "right";
@@ -217,12 +203,38 @@ function gridH(ctx, yOf, values, x0, x1, label) {
   ctx.restore();
 }
 
-function xLabels(ctx, ticks, xOf, y1) {
+function xLabels(ctx, ticks, xOf, y1, y0) {
   ctx.save();
   ctx.fillStyle = cssVar("--muted");
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  for (const tick of ticks) ctx.fillText(tick.label, xOf(tick.t), y1 + 6);
+  ctx.strokeStyle = cssVar("--grid");
+  ctx.setLineDash([2, 5]);
+  ctx.lineWidth = 0.8;
+  for (const tick of ticks) {
+    const x = xOf(tick.t);
+    ctx.beginPath();
+    ctx.moveTo(x, y0);
+    ctx.lineTo(x, y1);
+    ctx.stroke();
+    ctx.fillText(tick.label, x, y1 + 9);
+  }
+  ctx.restore();
+}
+
+function dayLabels(f, dayTicks, xOfDay) {
+  const { ctx, y1 } = f;
+  ctx.save();
+  ctx.fillStyle = cssVar("--muted");
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  let prev = -Infinity;
+  for (const d of dayTicks) {
+    const x = xOfDay(d);
+    if (x - prev < f.fontSize * 3) continue;
+    ctx.fillText(String(d), x, y1 + 9);
+    prev = x;
+  }
   ctx.restore();
 }
 
@@ -232,12 +244,24 @@ function installTip(canvas) {
   const tip = document.createElement("div");
   tip.className = "tip";
   tip.hidden = true;
-  canvas.parentElement.appendChild(tip);
+  const guide = document.createElement("div");
+  guide.className = "hairline";
+  guide.hidden = true;
+  canvas.parentElement.append(guide, tip);
   const hide = () => {
-    tip.hidden = true;
+    guide.hidden = tip.hidden = true;
   };
-  canvas.addEventListener("pointerleave", hide);
-  canvas.addEventListener("pointermove", (ev) => {
+  // Keep a tapped reading visible briefly after the finger lifts.
+  let dismiss;
+  canvas.addEventListener("pointerleave", (ev) => {
+    if (ev.pointerType === "touch") dismiss = setTimeout(hide, 2400);
+    else hide();
+  });
+  canvas.addEventListener("pointercancel", hide);
+  canvas.addEventListener("pointerdown", show);
+  canvas.addEventListener("pointermove", show);
+  function show(ev) {
+    clearTimeout(dismiss);
     const hit = canvas._hit;
     if (!hit || !hit.points.length) return hide();
     const rect = canvas.getBoundingClientRect();
@@ -256,11 +280,14 @@ function installTip(canvas) {
     }
     tip.textContent = hit.format(hit.points[best]);
     tip.hidden = false;
-    const flip = x > rect.width * 0.62;
-    tip.style.left = `${x}px`;
-    tip.style.top = `${y}px`;
-    tip.style.transform = flip ? "translate(-110%, -120%)" : "translate(12px, -120%)";
-  });
+    const left = x + tip.offsetWidth + 14 <= rect.width ? x + 12 : x - tip.offsetWidth - 12;
+    tip.style.left = `${Math.max(0, left)}px`;
+    tip.style.top = `${Math.max(0, Math.min(rect.height - tip.offsetHeight, y - tip.offsetHeight / 2))}px`;
+    guide.hidden = false;
+    guide.style.left = `${x}px`;
+    guide.style.top = `${hit.y0}px`;
+    guide.style.height = `${hit.y1 - hit.y0}px`;
+  }
 }
 
 export function runningDrawdown(closes) {
@@ -288,10 +315,11 @@ export function rollingSma(values, window = 1400) {
 function frame(canvas) {
   const box = prep(canvas);
   if (!box) return null;
-  const padL = Math.max(72, Math.round(box.fontSize * 5.2));
-  const padR = 10;
-  const padT = 18;
-  const padB = 28;
+  const isPercent = /water|bears/.test(canvas.id);
+  const padL = Math.ceil(box.fontSize * (isPercent ? 3.9 : 5.5));
+  const padR = box.w < 500 ? 15 : 19;
+  const padT = canvas.id === "chart-price" ? 21 : 12;
+  const padB = box.fontSize + 13;
   return {
     ...box,
     x0: padL,
@@ -301,7 +329,25 @@ function frame(canvas) {
   };
 }
 
-export function drawPriceChart(canvas, coin) {
+function endpoint(ctx, x, y, color, label = "") {
+  ctx.save();
+  ctx.fillStyle = withAlpha(color, 0.22);
+  ctx.beginPath();
+  ctx.arc(x, y, 7, 0, 2 * Math.PI);
+  ctx.fill();
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, 3, 0, 2 * Math.PI);
+  ctx.fill();
+  if (label) {
+    const maxX = ctx.canvas.clientWidth - ctx.measureText(label).width - 3;
+    ctx.textAlign = "left";
+    ctx.fillText(label, Math.max(0, Math.min(maxX, x - ctx.measureText(label).width / 2)), y - 12);
+  }
+  ctx.restore();
+}
+
+export function drawPriceChart(canvas, coin, formatPrice = fmtAxisPrice) {
   const f = frame(canvas);
   if (!f) return;
   const { ctx, x0, x1, y0, y1 } = f;
@@ -327,7 +373,10 @@ export function drawPriceChart(canvas, coin) {
   const yMax = Math.exp(logMax + pad);
   const yOf = yLog(yMin, yMax, y0, y1);
 
-  ctx.fillStyle = cssVar("--shade");
+  const bands = ctx.createLinearGradient(0, y0, 0, y1);
+  bands.addColorStop(0, cssVar("--shade"));
+  bands.addColorStop(1, withAlpha(cssVar("--down"), 0.025));
+  ctx.fillStyle = bands;
   for (const cycle of coin.cycles) {
     if (cycle.dd_pct > -30) continue;
     const xa = xOf(parseT(cycle.peak_date));
@@ -335,7 +384,7 @@ export function drawPriceChart(canvas, coin) {
     ctx.fillRect(Math.min(xa, xb), y0, Math.max(1, Math.abs(xb - xa)), y1 - y0);
   }
   gridH(ctx, yOf, logTicks(yMin, yMax), x0, x1, fmtAxisPrice);
-  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1);
+  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1, y0);
 
   ctx.save();
   ctx.beginPath();
@@ -344,7 +393,7 @@ export function drawPriceChart(canvas, coin) {
   const priceSegs = segments(coin.dates, coin.closes);
   const priceColor = cssVar("--accent");
   fillUnder(ctx, priceSegs, xOf, yOf, y1, priceColor);
-  strokeGlow(ctx, priceSegs, xOf, yOf, priceColor, 1.6);
+  strokeGlow(ctx, priceSegs, xOf, yOf, priceColor, f.w < 520 ? 1.05 : 1.45);
   const smaDates = [];
   const smaVals = [];
   for (let i = 0; i < sma.length; i++) {
@@ -353,9 +402,13 @@ export function drawPriceChart(canvas, coin) {
       smaVals.push(sma[i]);
     }
   }
-  strokeSegs(ctx, segments(smaDates, smaVals), xOf, yOf, cssVar("--ma"), 1.4);
+  strokeSegs(ctx, segments(smaDates, smaVals), xOf, yOf, cssVar("--ma"), 1.9);
   ctx.restore();
 
+  endpoint(ctx, x1, yOf(coin.closes.at(-1)), priceColor);
+  if (coin.ath) {
+    endpoint(ctx, xOf(parseT(coin.ath.date)), yOf(coin.ath.close), cssVar("--ink"), `ATH ${formatPrice(coin.ath.close)}`);
+  }
   const dd = runningDrawdown(coin.closes);
   canvas._hit = {
     x0, x1, y0, y1, t0, t1,
@@ -367,8 +420,8 @@ export function drawPriceChart(canvas, coin) {
       sma: sma[i],
     })),
     format(p) {
-      const smaTxt = p.sma == null ? "" : `\nSMA ${fmtAxisPrice(p.sma)}`;
-      return `${p.date}\n${fmtAxisPrice(p.close)}\n${fmtSigned(p.dd)}${smaTxt}`;
+      const smaTxt = p.sma == null ? "" : `\nSMA ${formatPrice(p.sma)}`;
+      return `${p.date}\n${formatPrice(p.close)}\n${fmtSigned(p.dd)}${smaTxt}`;
     },
   };
   installTip(canvas);
@@ -390,7 +443,7 @@ function drawDdSeries(canvas, dates, dd) {
   const step = min < -60 ? 20 : 10;
   for (let v = 0; v >= min; v -= step) ticks.push(v);
   gridH(ctx, yOf, ticks, x0, x1, (v) => fmtSigned(v, 0));
-  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1);
+  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1, y0);
 
   const segs = segments(dates, dd, 3);
   ctx.save();
@@ -398,7 +451,10 @@ function drawDdSeries(canvas, dates, dd) {
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
   ctx.clip();
   const zero = yOf(0);
-  ctx.fillStyle = cssVar("--shade");
+  const fill = ctx.createLinearGradient(0, y0, 0, y1);
+  fill.addColorStop(0, withAlpha(cssVar("--down"), 0.68));
+  fill.addColorStop(1, withAlpha(cssVar("--down"), 0.10));
+  ctx.fillStyle = fill;
   for (const seg of segs) {
     if (seg.length < 2) continue;
     ctx.beginPath();
@@ -408,8 +464,9 @@ function drawDdSeries(canvas, dates, dd) {
     ctx.closePath();
     ctx.fill();
   }
-  strokeGlow(ctx, segs, xOf, yOf, cssVar("--down"), 1.45);
+  strokeGlow(ctx, segs, xOf, yOf, cssVar("--down"), f.w < 520 ? 1 : 1.35);
   ctx.restore();
+  endpoint(ctx, x1, yOf(dd.at(-1)), cssVar("--down"));
   canvas._hit = {
     x0, x1, y0, y1, t0, t1,
     points: dates.map((date, i) => ({ t: times[i], date, dd: dd[i] })),
@@ -491,12 +548,7 @@ export function drawBears(canvas, coin, highlight) {
   if (max > 8) ticks.push(Math.round(max / 10) * 10);
   gridH(ctx, yOf, ticks.filter((v) => v <= max), x0, x1, (v) => fmtSigned(v, 0));
   const dayTicks = [0, 90, 180, 365, 540, 730, 1095, 1460].filter((d) => d <= maxDay);
-  ctx.save();
-  ctx.fillStyle = cssVar("--muted");
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  for (const d of dayTicks) ctx.fillText(String(d), xOfDay(d), y1 + 6);
-  ctx.restore();
+  dayLabels(f, dayTicks, xOfDay);
 
   ctx.save();
   ctx.beginPath();
@@ -589,12 +641,7 @@ export function drawHalving(canvas, coin) {
   const xOfDay = (day) => x0 + (day / maxDay) * (x1 - x0);
   gridH(ctx, yOf, logTicks(min / (1 + pad), max * (1 + pad)), x0, x1, (v) => `${fmtAxisPrice(v)}×`);
   const dayTicks = [0, 180, 365, 730, 1095].filter((d) => d <= maxDay);
-  ctx.save();
-  ctx.fillStyle = cssVar("--muted");
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  for (const d of dayTicks) ctx.fillText(String(d), xOfDay(d), y1 + 6);
-  ctx.restore();
+  dayLabels(f, dayTicks, xOfDay);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
@@ -727,8 +774,9 @@ export function drawTvl(canvas, series) {
   const yMax = Math.exp(logMax + pad);
   const yOf = yLog(yMin, yMax, y0, y1);
   gridH(ctx, yOf, logTicks(yMin, yMax), x0, x1, fmtAxisUsd);
-  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1);
-  const segs = segments(dates, values);
+  xLabels(ctx, yearTicks(t0, t1, x1 - x0), xOf, y1, y0);
+  // The TVL curve is sampled weekly, with the peak and latest days retained.
+  const segs = segments(dates, values, 7);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
