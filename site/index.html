@@ -1,12 +1,27 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f3efe6">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#e4ebf1">
+  <script>
+    try {
+      var stored = localStorage.getItem("cch-theme");
+      var dark = stored === "dark" || (stored !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+      if (stored === "dark" || stored === "light") {
+        document.querySelector('meta[name="color-scheme"]').setAttribute("content", stored);
+      }
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document.querySelector('meta[name="theme-color"]').setAttribute("content", dark ? "#0b1326" : "#e4ebf1");
+    } catch (err) {}
+  </script>
   <meta name="description" content="Daily-close drawdowns for ten major coins. Completed UTC closes only. Not investment advice.">
   <title>主流币崩盘史 · Crypto Crash History</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -14,7 +29,7 @@
   <div class="wrap">
     <header class="mast" id="top"></header>
     <main id="content">
-      <p class="status" id="status">Loading completed daily closes… / 正在读取已完成的日线…</p>
+      <p class="status" id="status" role="status">Loading completed daily closes… / 正在读取已完成的日线…</p>
       <section id="overview"></section>
       <nav id="pills" class="pills" aria-label="Coins"></nav>
       <article id="detail"></article>

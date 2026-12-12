@@ -47,11 +47,21 @@ jobs:
       - name: Build site
         run: python scripts/build_site.py
 
+      - name: Commit published site
+        run: |
+          git add -- docs
+          if git diff --staged --quiet; then
+            echo "No change in docs"
+          else
+            git commit -m "site: publish docs from completed daily closes"
+            git push origin "HEAD:${GITHUB_REF_NAME:-main}"
+          fi
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: docs
 
   deploy:
     needs: refresh

@@ -23,7 +23,7 @@ Stablecoins, RWA tokens, delisted names, coins without a Binance spot market, an
 ```bash
 python3 scripts/update_data.py
 python3 scripts/build_site.py
-python3 -m http.server -d dist 8080
+python3 -m http.server -d docs 8080
 ```
 
 Open `http://127.0.0.1:8080`. `scripts/update_data.py --check` re-validates the file already on disk.
@@ -39,6 +39,6 @@ The workflow `.github/workflows/update-data.yml` runs every day at 00:15 UTC (08
 3. Settings → Pages → Build and deployment → Source: GitHub Actions.
 4. Run the “Update market data” workflow once, or wait for the schedule.
 
-The job refreshes `data/market.json`, commits it when the series changed, builds `dist/`, and deploys that folder. If the download or the validation fails, the job stops and the previous Pages deployment stays up.
+The job refreshes `data/market.json`, commits it when the series changed, builds `docs/`, commits that folder when it changed, and deploys it. GitHub Pages can serve `/docs` on `main` directly. If the download or the validation fails, the job stops and the previous Pages deployment stays up.
 
 This copy was created as a private Origin draft. GitHub Actions runs only after the project is on GitHub.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the static site and data/market.json into dist/."""
+"""Copy the static site and data/market.json into docs/ for GitHub Pages."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 DATA = ROOT / "data" / "market.json"
-DIST = ROOT / "dist"
+DIST = ROOT / "docs"
 
 
 def main() -> int:

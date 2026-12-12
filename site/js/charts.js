@@ -1,5 +1,14 @@
 const DAY = 86400000;
-const PALETTE = ["#8a8175", "#3f7f78", "#8d7394", "#6e7f5a", "#a9845a", "#5d6e94", "#8a6a62", "#4f7d6d"];
+
+function seriesColor(index) {
+  return cssVar(`--series-${(index % 8) + 1}`);
+}
+
+function chartType() {
+  const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const size = Math.max(14, Math.round(root * 0.875));
+  return { size, font: `${size}px ${cssVar("--font")}` };
+}
 
 export const HALVINGS = [
   { id: 1, date: "2012-11-28" },
@@ -8,9 +17,21 @@ export const HALVINGS = [
   { id: 4, date: "2024-04-20" },
 ];
 
+let colorProbe = null;
+
 export function cssVar(name) {
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return v || "#1c1915";
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  if (!raw) return "#102033";
+  // Custom properties keep light-dark() unresolved. Canvas needs a computed color.
+  if (!raw.includes("light-dark(")) return raw;
+  if (!colorProbe) {
+    colorProbe = document.createElement("span");
+    colorProbe.setAttribute("aria-hidden", "true");
+    colorProbe.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
+    document.body.append(colorProbe);
+  }
+  colorProbe.style.color = `var(${name})`;
+  return getComputedStyle(colorProbe).color;
 }
 
 function prep(canvas) {
@@ -23,10 +44,11 @@ function prep(canvas) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  ctx.font = "12px Inter, Liberation Sans, sans-serif";
+  const type = chartType();
+  ctx.font = type.font;
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
-  return { ctx, w, h };
+  return { ctx, w, h, fontSize: type.size };
 }
 
 function parseT(d) {
@@ -100,7 +122,7 @@ function yearTicks(t0, t1, plotW) {
   const span = Math.max(1, y1 - y0);
   let step = 1;
   if (plotW < 520 || span > 10) step = 2;
-  if (span > 18) step = 4;
+  if (plotW < 420 || span > 18) step = 4;
   const ticks = [];
   for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) {
     const t = Date.UTC(y, 0, 1);
@@ -127,11 +149,13 @@ function logTicks(min, max) {
 
 export function fmtAxisPrice(v) {
   const abs = Math.abs(v);
-  if (abs >= 1000) return abs.toLocaleString("en-US", { maximumFractionDigits: 0 });
-  if (abs >= 100) return abs.toFixed(0);
-  if (abs >= 1) return abs.toFixed(2);
-  if (abs >= 0.01) return abs.toFixed(4);
-  return abs.toPrecision(2);
+  let text;
+  if (abs >= 1000) text = abs.toLocaleString("en-US", { maximumFractionDigits: 0 });
+  else if (abs >= 100) text = abs.toFixed(0);
+  else if (abs >= 1) text = abs.toFixed(2);
+  else if (abs >= 0.01) text = abs.toFixed(4);
+  else text = abs.toPrecision(2);
+  return text.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
 function fmtSigned(v, digits = 1) {
@@ -229,10 +253,10 @@ export function rollingSma(values, window = 1400) {
 function frame(canvas) {
   const box = prep(canvas);
   if (!box) return null;
-  const padL = 62;
+  const padL = Math.max(72, Math.round(box.fontSize * 5.2));
   const padR = 10;
-  const padT = 12;
-  const padB = 26;
+  const padT = 18;
+  const padB = 28;
   return {
     ...box,
     x0: padL,
@@ -368,7 +392,7 @@ export function bearSeries(coin) {
     endDate: c.recover_date,
     dd: c.dd_pct,
     current: false,
-    color: PALETTE[i % PALETTE.length],
+    color: seriesColor(i),
   }));
   if (coin.current_dd_pct <= -1) {
     items.push({
@@ -538,7 +562,7 @@ export function drawHalving(canvas, coin) {
   ctx.rect(x0, y0, x1 - x0, y1 - y0);
   ctx.clip();
   eras.forEach((era, i) => {
-    ctx.strokeStyle = era.current ? cssVar("--ink") : PALETTE[i % PALETTE.length];
+    ctx.strokeStyle = era.current ? cssVar("--ink") : seriesColor(i);
     ctx.lineWidth = era.current ? 2.2 : 1.25;
     ctx.beginPath();
     era.points.forEach((p, k) => {
