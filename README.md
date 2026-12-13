@@ -9,7 +9,7 @@ The page is a historical record, not a recommendation to buy or sell. Crypto ass
 Daily history keeps only candles whose close time is before the current UTC midnight. The day still in progress is never written into the drawdown series.
 
 - Prices come from `https://data-api.binance.vision/api/v3/klines` (Binance’s public data mirror).
-- The live ticker is fetched in the browser from `data-api.binance.vision/api/v3/ticker/24hr` and is not stored in the history.
+- The browser subscribes to public spot tickers on `data-stream.binance.vision`. When a stream is unavailable it tries a timestamped REST snapshot on `data-api.binance.vision` every 30 seconds. The page labels previous quotes and never substitutes them for UTC closes.
 - Bitcoin closes before 2017-08-17 come from the Coin Metrics Community API (`PriceUSD`). From 2017-08-17 they are Binance `BTCUSDT` closes. The join is direct: dollars are not converted into USDT. The switch date is stored in `data/market.json`. Realized price is `CapMrktCurUSD / CapMVRVCur / SplyCur` on the last Coin Metrics day that has all three fields. If Coin Metrics cannot be read, Bitcoin falls back to Binance-only and on-chain fields are marked unavailable. Missing numbers are left blank.
 - Fear & Greed comes from `https://api.alternative.me/fng/?limit=2`.
 - DeFiLlama total TVL, chain TVL, protocol fees and revenue, and public hack records are written to `data/defillama.json`. They are not mixed into the daily closes. If one of those public endpoints fails, that section keeps the last good copy and the coin update still finishes. `python3 scripts/update_data.py --llama` refreshes only that file.
