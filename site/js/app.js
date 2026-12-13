@@ -1,5 +1,6 @@
 import { icon, tokenIcon, gauge, sparkline } from "./visuals.js";
 import { getLang, initLang, setLang, t } from "./i18n.js";
+import { startQuotes } from "./quotes.mjs";
 import {
   bearSeries,
   buildRatio,
@@ -19,7 +20,7 @@ const state = {
   data: null,
   coin: "BTC",
   live: {},
-  liveStatus: "loading",
+  liveStatus: "connecting",
   cardSort: "depth",
   highlight: null,
   problems: [],
@@ -225,8 +226,61 @@ function fgClass(v) {
   return "";
 }
 
+const tickerKeys = {
+  stream: "tickerStream", snapshot: "tickerSnapshot", stale: "tickerStale",
+  connecting: "tickerConnecting", unavailable: "tickerError", offline: "tickerOffline",
+};
+
 function liveQuote(id) {
-  return state.live[id] || null;
+  const q = state.live[id];
+  return q && q.mode !== "stale" ? q : null;
+}
+
+function quoteDisplay(id) {
+  const q = state.live[id];
+  return q ? fmtPx(q.price) : missingQuote();
+}
+
+function quoteQualifier(id) {
+  const mode = state.live[id]?.mode;
+  return mode && mode !== "stream" ? t(tickerKeys[mode]) : "";
+}
+
+function selectedQuoteMode(q) {
+  if (state.liveStatus === "offline") return "offline";
+  return q?.mode || (state.liveStatus === "connecting" ? "connecting" : "unavailable");
+}
+
+function quoteTime(q) {
+  if (!q) return "";
+  const iso = new Date(q.at).toISOString();
+  const sameDay = iso.slice(0, 10) === new Date().toISOString().slice(0, 10);
+  return `${sameDay ? "" : iso.slice(0, 10) + " "}${iso.slice(11, 19)} UTC`;
+}
+
+function marketQuoteHtml() {
+  const coin = current();
+  const q = state.live[coin.id];
+  const fresh = liveQuote(coin.id);
+  const mode = selectedQuoteMode(q);
+  return `<span class="feed-tag" data-feed="${mode}">${esc(t(tickerKeys[mode]))}</span>
+    <span class="feed-asset">${esc(coin.id)} / ${esc(coin.quote)}</span>
+    <strong>${esc(quoteDisplay(coin.id))}</strong>
+    ${fresh?.chg == null ? "" : `<span class="chg ${fresh.chg < 0 ? "down" : fresh.chg > 0 ? "up" : ""}">${esc(fmtPct(fresh.chg))}</span>`}
+    ${q ? `<time datetime="${new Date(q.at).toISOString()}">${esc(quoteTime(q))}</time>` : ""}`;
+}
+
+function feedSummary() {
+  const total = state.data.order.length;
+  const counts = { stream: 0, snapshot: 0 };
+  for (const id of state.data.order) {
+    const q = liveQuote(id);
+    if (q) counts[q.mode] += 1;
+  }
+  return [
+    counts.stream && t("tickerStreamCount", { count: counts.stream, total }),
+    counts.snapshot && t("tickerSnapshotCount", { count: counts.snapshot, total }),
+  ].filter(Boolean).join(" · ") || t(tickerKeys[state.liveStatus]);
 }
 
 const sections = [
@@ -267,15 +321,16 @@ function quoteHtml(id) {
     <span class="dd ${coin.current_dd_pct < 0 ? "down" : ""}">${esc(fmtPct(coin.current_dd_pct))}</span>
     <span class="quote-pop">
       <b>${esc(coinName(coin))}</b> · ${esc(t("tableLive"))}
-      <span class="quote-line"><span data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : missingQuote())}</span>
+      <span class="quote-line"><span data-live-px="${esc(id)}">${esc(quoteDisplay(id))}</span>
         <span class="chg ${q?.chg < 0 ? "down" : q?.chg > 0 ? "up" : ""}" data-live-chg="${esc(id)}">${q?.chg == null ? "" : esc(fmtPct(q.chg))}</span>
       </span>
+      <small class="subl" data-live-note="${esc(id)}">${esc(quoteQualifier(id))}</small>
     </span>
   </button>`;
 }
 
 function missingQuote() {
-  return t(state.liveStatus === "loading" ? "livePending" : "liveNa");
+  return t(state.liveStatus === "connecting" ? "livePending" : "liveNa");
 }
 
 function paintMarket() {
@@ -290,6 +345,7 @@ function paintMarket() {
     <div class="quotes glass" role="group" aria-label="${esc(t("quotesLabel"))}">
       ${state.data.order.map(quoteHtml).join("")}
     </div>
+    <div class="market-feed glass" id="market-feed" aria-label="${esc(t("tableLive"))}">${marketQuoteHtml()}</div>
     <div class="terminal">
       <section class="price-panel glass">
         <div class="chart-head">
@@ -335,8 +391,9 @@ function paintOverview() {
       <th scope="row"><button type="button" class="rowlink" data-pick="${esc(id)}" title="${esc(coinName(c))}">${tokenIcon(id)}${esc(id)}</button></th>
       <td>${sparkline(c)}</td>
       <td>${esc(fmtPx(c.last.close))}</td>
-      <td><span data-live-px="${esc(id)}">${esc(q ? fmtPx(q.price) : missingQuote())}</span>
-        <span class="chg ${chgClass}" data-live-chg="${esc(id)}">${q?.chg == null ? "" : esc(fmtPct(q.chg))}</span></td>
+      <td><span data-live-px="${esc(id)}">${esc(quoteDisplay(id))}</span>
+        <span class="chg ${chgClass}" data-live-chg="${esc(id)}">${q?.chg == null ? "" : esc(fmtPct(q.chg))}</span>
+        <small class="subl" data-live-note="${esc(id)}">${esc(quoteQualifier(id))}</small></td>
       <td>${esc(fmtPx(c.ath.close))}<span class="subl">${esc(c.ath.date)}</span></td>
       <td class="${c.current_dd_pct < 0 ? "down" : ""}">${esc(fmtPct(c.current_dd_pct))}<i class="bar" style="--fill:${Math.min(100, Math.abs(c.current_dd_pct))}%"></i></td>
       <td class="down">${esc(fmtPct(c.max_dd.dd_pct))}<span class="subl">${esc(c.max_dd.trough_date.slice(0, 4))}</span></td>
@@ -349,7 +406,7 @@ function paintOverview() {
   document.getElementById("overview").innerHTML = `
     <div class="glass comparison">
       <div class="panel-head"><h2 id="overview-heading">${icon("table")}${esc(t("overviewTitle"))}</h2>
-        <span id="ticker-status" role="status">${state.liveStatus === "error" ? esc(t("tickerError")) : ""}</span>
+        <span id="ticker-status" role="status">${esc(feedSummary())}</span>
       </div>
       <div class="table-scroll" tabindex="0" role="region" aria-labelledby="overview-heading">
         <table>
@@ -501,7 +558,10 @@ function ladderRows(coin) {
   }
   rows.push({ kind: "last", price: coin.last.close, dd: coin.current_dd_pct, date: coin.last.date });
   const live = liveQuote(coin.id);
-  if (live) rows.push({ kind: "live", price: live.price, dd: (live.price / ath - 1) * 100 });
+  if (live) rows.push({
+    kind: "live", price: live.price, dd: (live.price / ath - 1) * 100,
+    snapshotAt: live.mode === "snapshot" ? live.at : null,
+  });
   rows.sort((a, b) => b.price - a.price);
   return rows;
 }
@@ -514,7 +574,7 @@ function rungLabel(row) {
   if (row.kind === "depth") return t("rungDepth", { dd: fmtPct(row.dd), date: row.date });
   if (row.kind === "currentLow") return t("rungCurrent", { date: row.date });
   if (row.kind === "last") return t("rungLast", { date: row.date });
-  return t("rungLive");
+  return row.snapshotAt ? t("rungSnapshot", { time: quoteTime({ at: row.snapshotAt }) }) : t("rungLive");
 }
 
 function ladderHtml(coin) {
@@ -525,9 +585,10 @@ function ladderHtml(coin) {
     let rel = "";
     if (live && row.kind !== "live") {
       const gap = (row.price / live.price - 1) * 100;
-      if (Math.abs(gap) < 0.15) rel = t("atLive");
-      else if (gap > 0) rel = t("aboveLive", { pct: fmtAbsPct(gap) });
-      else rel = t("belowLive", { pct: fmtAbsPct(gap) });
+      const snapshot = live.mode === "snapshot";
+      if (Math.abs(gap) < 0.15) rel = t(snapshot ? "atSnapshot" : "atLive");
+      else if (gap > 0) rel = t(snapshot ? "aboveSnapshot" : "aboveLive", { pct: fmtAbsPct(gap) });
+      else rel = t(snapshot ? "belowSnapshot" : "belowLive", { pct: fmtAbsPct(gap) });
     }
     const tag = row.max ? `<span class="mark">${esc(t("tagMax"))}</span>` : "";
     return `<li class="${cls}">
@@ -545,10 +606,10 @@ function liveLineHtml(coin) {
   const q = liveQuote(coin.id);
   const close = `<p>${esc(t("lastCloseLine", { date: coin.last.date, price: fmtPx(coin.last.close) }))}</p>`;
   if (!q) {
-    return close + (state.liveStatus === "error" ? `<p>${esc(t("liveMissing"))}</p>` : "");
+    return close + `<p>${esc(t(tickerKeys[selectedQuoteMode(state.live[coin.id])]))}</p>`;
   }
   const low = q.low ? `<p>${esc(t("liveLow", { low: fmtPx(q.low) }))}</p>` : "";
-  return `${close}<p>${esc(t("liveLine", {
+  return `${close}<p><strong>${esc(t(tickerKeys[q.mode]))}</strong> · ${esc(quoteTime(q))}</p><p>${esc(t("liveLine", {
     price: fmtPx(q.price),
     chg: q.chg == null ? "—" : fmtPct(q.chg),
     dd: fmtPct((q.price / coin.ath.close - 1) * 100),
@@ -866,6 +927,12 @@ function paintDetail() {
     ${methodHtml()}`;
 }
 
+function priorSnapshot(section) {
+  return section?.ok && section.preserved === true
+    ? ` <span class="feed-tag" data-feed="stale">${esc(t("defiPreserved"))}</span>`
+    : "";
+}
+
 function paintDefi() {
   const mount = document.getElementById("defi");
   if (!mount) return;
@@ -883,7 +950,7 @@ function paintDefi() {
   const hacks = llama.hacks || { ok: false };
   const metrics = tvl.ok
     ? `<div class="facts">
-        <div class="fact"><h3>${esc(t("defiTvl"))}</h3><p class="metric">${esc(fmtUsd(tvl.current))}</p><p>${esc(tvl.current_date || "")}</p></div>
+        <div class="fact"><h3>${esc(t("defiTvl"))}${priorSnapshot(tvl)}</h3><p class="metric">${esc(fmtUsd(tvl.current))}</p><p>${esc(tvl.current_date || "")}</p></div>
         <div class="fact"><h3>${esc(t("defiPeak"))}</h3><p class="metric">${esc(fmtUsd(tvl.peak))}</p><p>${esc(tvl.peak_date || "")}</p></div>
         <div class="fact"><h3>${esc(t("defiDd"))}</h3><p class="metric down">${esc(fmtPct(tvl.drawdown_pct))}</p><p>${esc(t("defiDdNote"))}</p></div>
       </div>`
@@ -897,7 +964,7 @@ function paintDefi() {
     </tr>`;
   }).join("");
   const chains = tvl.ok
-    ? `<h3>${esc(t("defiChains"))}</h3>
+    ? `<h3>${esc(t("defiChains"))}${priorSnapshot(tvl)}</h3>
       <p class="note">${esc(t("defiChainNote"))}</p>
       <div class="table-frame"><div class="table-scroll" tabindex="0" role="region" aria-labelledby="defi-chains">
         <table>
@@ -908,7 +975,7 @@ function paintDefi() {
       </div></div>`
     : "";
   const curve = tvl.ok
-    ? `<h3>${esc(t("defiCurve"))}</h3>
+    ? `<h3>${esc(t("defiCurve"))}${priorSnapshot(tvl)}</h3>
       <p class="note">${esc(t("defiCurveNote"))}</p>
       <div class="chart-card"><canvas class="chart" id="chart-tvl" role="img" aria-label="${esc(t("defiCurve"))}"></canvas></div>`
     : "";
@@ -922,7 +989,7 @@ function paintDefi() {
       <td data-label="${esc(t("defiColR30"))}">${esc(fmtUsd(row.revenue_30d))}</td>
     </tr>`).join("");
   const feeBlock = fees.ok
-    ? `<h3>${esc(t("defiFees"))}</h3>
+    ? `<h3>${esc(t("defiFees"))}${priorSnapshot(fees)}</h3>
       <p class="note">${esc(t("defiFeesNote"))}</p>
       <div class="table-frame"><div class="table-scroll" tabindex="0" role="region" aria-labelledby="defi-fees">
         <table>
@@ -950,7 +1017,7 @@ function paintDefi() {
     </tr>`;
   }).join("");
   const hackBlock = hacks.ok
-    ? `<h3>${esc(t("defiHacks"))}</h3>
+    ? `<h3>${esc(t("defiHacks"))}${priorSnapshot(hacks)}</h3>
       <p class="note">${esc(t("defiHacksNote"))} <a href="${esc(llama.hacks_url || "https://defillama.com/hacks")}" rel="noopener noreferrer">${esc(t("defiSource"))}</a></p>
       <div class="table-frame"><div class="table-scroll" tabindex="0" role="region" aria-labelledby="defi-hacks">
         <table>
@@ -1089,62 +1156,57 @@ function selectCoin(id, target = "top") {
   selectionTarget = "top";
 }
 
-async function fetchLive() {
-  const symbols = state.data.order.map((id) => state.data.coins[id].symbol);
-  const url = `https://data-api.binance.vision/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(String(res.status));
-    const rows = await res.json();
-    if (!Array.isArray(rows)) throw new Error("ticker");
-    const bySymbol = new Map(rows.map((row) => [row.symbol, row]));
-    const live = {};
-    for (const id of state.data.order) {
-      const row = bySymbol.get(state.data.coins[id].symbol);
-      if (!row) continue;
-      const price = Number(row.lastPrice);
-      const chg = Number(row.priceChangePercent);
-      const low = Number(row.lowPrice);
-      if (!(price > 0)) continue;
-      live[id] = {
-        price,
-        chg: Number.isFinite(chg) ? chg : null,
-        low: low > 0 ? low : null,
-      };
-    }
-    state.live = live;
-    state.liveStatus = Object.keys(live).length ? "ok" : "error";
-  } catch {
-    state.liveStatus = "error";
-  }
-  if (state.data) {
+function updateQuotes(quotes, status) {
+  const previous = state.live[state.coin];
+  const previousStatus = state.liveStatus;
+  state.live = quotes;
+  state.liveStatus = status;
+
+  document.querySelectorAll("[data-live-px]").forEach((node) => {
+    const value = quoteDisplay(node.dataset.livePx);
+    if (node.textContent !== value) node.textContent = value;
+  });
+  document.querySelectorAll("[data-live-chg]").forEach((node) => {
+    const q = liveQuote(node.dataset.liveChg);
+    const value = q?.chg == null ? "" : fmtPct(q.chg);
+    if (node.textContent !== value) node.textContent = value;
+    const cls = `chg${q?.chg > 0 ? " up" : q?.chg < 0 ? " down" : ""}`;
+    if (node.className !== cls) node.className = cls;
+  });
+  document.querySelectorAll("[data-live-note]").forEach((node) => {
+    const value = quoteQualifier(node.dataset.liveNote);
+    if (node.textContent !== value) node.textContent = value;
+  });
+  const note = document.getElementById("ticker-status");
+  const summary = feedSummary();
+  if (note && note.textContent !== summary) note.textContent = summary;
+  if (JSON.stringify(previous) !== JSON.stringify(quotes[state.coin]) || previousStatus !== status) {
+    const coin = current();
+    const feed = document.getElementById("market-feed");
     const line = document.getElementById("live-line");
-    const mount = document.getElementById("ladder-mount");
-    if (line && mount) {
-      document.querySelectorAll("[data-live-px]").forEach((node) => {
-        const id = node.getAttribute("data-live-px");
-        const q = state.live[id];
-        node.textContent = q ? fmtPx(q.price) : t("liveNa");
-      });
-      document.querySelectorAll("[data-live-chg]").forEach((node) => {
-        const id = node.getAttribute("data-live-chg");
-        const q = state.live[id];
-        if (!q || q.chg == null) {
-          node.textContent = "";
-          node.className = "chg";
-          return;
-        }
-        node.textContent = fmtPct(q.chg);
-        node.className = `chg ${q.chg > 0 ? "up" : q.chg < 0 ? "down" : ""}`;
-      });
-      line.innerHTML = liveLineHtml(current());
-      mount.innerHTML = ladderHtml(current());
-      const note = document.getElementById("ticker-status");
-      if (note) note.textContent = state.liveStatus === "error" ? t("tickerError") : "";
-    } else {
-      paint();
+    const ladder = document.getElementById("ladder-mount");
+    if (feed) feed.innerHTML = marketQuoteHtml();
+    if (line) line.innerHTML = liveLineHtml(coin);
+    const next = quotes[coin.id];
+    const snapshotTimeChanged = next?.mode === "snapshot" && previous?.at !== next.at;
+    if (ladder && (previous?.price !== next?.price || previous?.mode !== next?.mode || snapshotTimeChanged)) {
+      ladder.innerHTML = ladderHtml(coin);
     }
   }
+}
+
+let stopQuotes;
+window.addEventListener("pagehide", () => {
+  stopQuotes?.();
+  stopQuotes = undefined;
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted && state.data && !stopQuotes) beginQuotes();
+});
+
+function beginQuotes() {
+  const symbols = Object.fromEntries(state.data.order.map((id) => [id, state.data.coins[id].symbol]));
+  stopQuotes = startQuotes(symbols, updateQuotes);
 }
 
 document.addEventListener("click", (ev) => {
@@ -1229,7 +1291,7 @@ async function boot() {
   if (state.problems.length) console.error("data integrity", state.problems.join(", "));
   state.coin = coinFromHash();
   paint();
-  fetchLive();
+  beginQuotes();
   fetch("data/defillama.json", { cache: "no-cache" })
     .then((res) => {
       if (!res.ok) throw new Error(String(res.status));
