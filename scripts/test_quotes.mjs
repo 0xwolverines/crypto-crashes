@@ -136,3 +136,40 @@ test("socket error clears live state promptly and a reconnected socket needs its
   assert.equal(r.last.quotes.BTC.mode,"stale");
   r.stop();
 });
+
+// Execute the production rendering helpers without the browser's boot/network.
+test("mixed sources render separate counts and a timestamped snapshot ladder in both languages", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { runInNewContext } = await import("node:vm");
+  const read = path => readFile(new URL(path, import.meta.url), "utf8");
+  const [i18n, app, market] = await Promise.all([
+    read("../site/js/i18n.js"), read("../site/js/app.js"), read("../data/market.json"),
+  ]);
+  const ladder = {};
+  const document = {
+    documentElement: {}, addEventListener() {}, querySelectorAll: () => [],
+    getElementById: id => id === "ladder-mount" ? ladder : null,
+  };
+  const ui = runInNewContext(
+    i18n.replace(/^export /gm, "") +
+    app.replace(/^import [\s\S]*? from "[^"]+";\n/gm, "").replace(/\nboot\(\);\s*$/, "") +
+    "\n({state, setLang, updateQuotes, feedSummary})",
+    {document, window:{addEventListener() {}}, localStorage:{setItem() {}}, ResizeObserver: class {}},
+  );
+  ui.state.data = JSON.parse(market);
+  ui.state.data.order = ["BTC", "ETH"];
+  const snapshot = {mode:"snapshot", price:90000, at:base};
+  const stream = {mode:"stream", price:3000, at:base};
+  ui.updateQuotes({BTC:snapshot, ETH:stream}, "stream");
+  assert.equal(ui.feedSummary(), "Live quotes 1/2 · Snapshots 1/2");
+  assert.match(ladder.innerHTML, /Snapshot · (?:2026-12-13 )?00:00:00 UTC/);
+  assert.match(ladder.innerHTML, /above the snapshot|below the snapshot/);
+  ui.setLang("zh");
+  ui.updateQuotes({BTC:{...snapshot, at:base+1000}, ETH:stream}, "stream");
+  assert.equal(ui.feedSummary(), "实时报价 1/2 · 定时快照 1/2");
+  assert.match(ladder.innerHTML, /定时快照 · (?:2026-12-13 )?00:00:01 UTC/);
+  assert.match(ladder.innerHTML, /高于快照价|低于快照价/);
+  ui.updateQuotes({BTC:{...snapshot, mode:"stale"}, ETH:{...stream, mode:"stale"}}, "offline");
+  assert.equal(ui.feedSummary(), "网络离线");
+  assert.doesNotMatch(ladder.innerHTML, /定时快照|快照价/);
+});

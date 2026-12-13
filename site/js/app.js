@@ -271,8 +271,16 @@ function marketQuoteHtml() {
 }
 
 function feedSummary() {
-  const count = state.data.order.filter((id) => liveQuote(id)).length;
-  return `${t(tickerKeys[state.liveStatus])}${count ? ` · ${count}/${state.data.order.length}` : ""}`;
+  const total = state.data.order.length;
+  const counts = { stream: 0, snapshot: 0 };
+  for (const id of state.data.order) {
+    const q = liveQuote(id);
+    if (q) counts[q.mode] += 1;
+  }
+  return [
+    counts.stream && t("tickerStreamCount", { count: counts.stream, total }),
+    counts.snapshot && t("tickerSnapshotCount", { count: counts.snapshot, total }),
+  ].filter(Boolean).join(" · ") || t(tickerKeys[state.liveStatus]);
 }
 
 const sections = [
@@ -550,7 +558,10 @@ function ladderRows(coin) {
   }
   rows.push({ kind: "last", price: coin.last.close, dd: coin.current_dd_pct, date: coin.last.date });
   const live = liveQuote(coin.id);
-  if (live) rows.push({ kind: "live", price: live.price, dd: (live.price / ath - 1) * 100 });
+  if (live) rows.push({
+    kind: "live", price: live.price, dd: (live.price / ath - 1) * 100,
+    snapshotAt: live.mode === "snapshot" ? live.at : null,
+  });
   rows.sort((a, b) => b.price - a.price);
   return rows;
 }
@@ -563,7 +574,7 @@ function rungLabel(row) {
   if (row.kind === "depth") return t("rungDepth", { dd: fmtPct(row.dd), date: row.date });
   if (row.kind === "currentLow") return t("rungCurrent", { date: row.date });
   if (row.kind === "last") return t("rungLast", { date: row.date });
-  return t("rungLive");
+  return row.snapshotAt ? t("rungSnapshot", { time: quoteTime({ at: row.snapshotAt }) }) : t("rungLive");
 }
 
 function ladderHtml(coin) {
@@ -574,9 +585,10 @@ function ladderHtml(coin) {
     let rel = "";
     if (live && row.kind !== "live") {
       const gap = (row.price / live.price - 1) * 100;
-      if (Math.abs(gap) < 0.15) rel = t("atLive");
-      else if (gap > 0) rel = t("aboveLive", { pct: fmtAbsPct(gap) });
-      else rel = t("belowLive", { pct: fmtAbsPct(gap) });
+      const snapshot = live.mode === "snapshot";
+      if (Math.abs(gap) < 0.15) rel = t(snapshot ? "atSnapshot" : "atLive");
+      else if (gap > 0) rel = t(snapshot ? "aboveSnapshot" : "aboveLive", { pct: fmtAbsPct(gap) });
+      else rel = t(snapshot ? "belowSnapshot" : "belowLive", { pct: fmtAbsPct(gap) });
     }
     const tag = row.max ? `<span class="mark">${esc(t("tagMax"))}</span>` : "";
     return `<li class="${cls}">
@@ -1175,8 +1187,9 @@ function updateQuotes(quotes, status) {
     const ladder = document.getElementById("ladder-mount");
     if (feed) feed.innerHTML = marketQuoteHtml();
     if (line) line.innerHTML = liveLineHtml(coin);
-    // Timestamp-only changes don't affect the price ladder.
-    if (ladder && (previous?.price !== quotes[coin.id]?.price || previous?.mode !== quotes[coin.id]?.mode)) {
+    const next = quotes[coin.id];
+    const snapshotTimeChanged = next?.mode === "snapshot" && previous?.at !== next.at;
+    if (ladder && (previous?.price !== next?.price || previous?.mode !== next?.mode || snapshotTimeChanged)) {
       ladder.innerHTML = ladderHtml(coin);
     }
   }
