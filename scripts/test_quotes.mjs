@@ -145,10 +145,12 @@ test("mixed sources render separate counts and a timestamped snapshot ladder in 
   const [i18n, app, market] = await Promise.all([
     read("../site/js/i18n.js"), read("../site/js/app.js"), read("../data/market.json"),
   ]);
-  const ladder = {};
+  const ladder = {}, chartQuote = {}, marker = { dataset: {}, style: {} };
+  const chart = { _quotePoint: price => price < 95000 ? { x: 380, y: price / 1000 } : null };
+  const nodes = { "ladder-mount": ladder, "chart-price": chart, "chart-quote": chartQuote, "chart-quote-marker": marker };
   const document = {
     documentElement: {}, addEventListener() {}, querySelectorAll: () => [],
-    getElementById: id => id === "ladder-mount" ? ladder : null,
+    getElementById: id => nodes[id] ?? null,
   };
   const ui = runInNewContext(
     i18n.replace(/^export /gm, "") +
@@ -164,6 +166,10 @@ test("mixed sources render separate counts and a timestamped snapshot ladder in 
   assert.equal(ui.feedSummary(), "Live quotes 1/2 · Snapshots 1/2");
   assert.match(ladder.innerHTML, /Snapshot · (?:2026-12-13 )?00:00:00 UTC/);
   assert.match(ladder.innerHTML, /above the snapshot|below the snapshot/);
+  assert.match(chartQuote.innerHTML, /Snapshot price/);
+  assert.equal(marker.hidden, false);
+  assert.equal(marker.dataset.feed, "snapshot");
+  assert.equal(marker.style.top, "90px");
   ui.setLang("zh");
   ui.updateQuotes({BTC:{...snapshot, at:base+1000}, ETH:stream}, "stream");
   assert.equal(ui.feedSummary(), "实时报价 1/2 · 定时快照 1/2");
@@ -172,4 +178,17 @@ test("mixed sources render separate counts and a timestamped snapshot ladder in 
   ui.updateQuotes({BTC:{...snapshot, mode:"stale"}, ETH:{...stream, mode:"stale"}}, "offline");
   assert.equal(ui.feedSummary(), "网络离线");
   assert.doesNotMatch(ladder.innerHTML, /定时快照|快照价/);
+  assert.match(chartQuote.innerHTML, /上次报价/);
+  assert.doesNotMatch(chartQuote.innerHTML, /当前价|快照价/);
+  assert.equal(marker.hidden, true);
+  ui.updateQuotes({BTC:{...stream, price:96000}}, "stream");
+  assert.match(chartQuote.innerHTML, /当前价/);
+  assert.equal(marker.hidden, true, "out-of-range quotes do not pin to a false Y value");
+  ui.updateQuotes({BTC:{...stream, price:91000}}, "stream");
+  assert.equal(marker.hidden, false);
+  assert.equal(marker.dataset.feed, "stream");
+  assert.equal(marker.style.top, "91px");
+  ui.updateQuotes({}, "unavailable");
+  assert.match(chartQuote.innerHTML, /暂无报价/);
+  assert.equal(marker.hidden, true);
 });

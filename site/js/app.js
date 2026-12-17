@@ -270,6 +270,34 @@ function marketQuoteHtml() {
     ${q ? `<time datetime="${new Date(q.at).toISOString()}">${esc(quoteTime(q))}</time>` : ""}`;
 }
 
+function chartQuoteHtml() {
+  const coin = current();
+  const q = state.live[coin.id];
+  const mode = selectedQuoteMode(q);
+  const fresh = mode === "stream" || mode === "snapshot";
+  const label = mode === "stream" ? t("chartNow")
+    : fresh ? t("chartSnapshot") : q ? t("chartPrevious") : t("chartNoQuote");
+  return `<span class="chart-quote-label">${esc(label)}</span>
+    ${q ? `<strong>${esc(fmtPx(q.price))}</strong>
+      <time datetime="${new Date(q.at).toISOString()}">${esc(quoteTime(q))}</time>` : ""}
+    ${fresh ? "" : `<span class="chart-quote-status">${esc(t(tickerKeys[mode]))}</span>`}`;
+}
+
+function positionChartQuote(canvas) {
+  const marker = document.getElementById("chart-quote-marker");
+  if (!marker) return;
+  const coin = current();
+  const q = state.live[coin.id];
+  const mode = selectedQuoteMode(q);
+  const point = (mode === "stream" || mode === "snapshot") && q
+    ? canvas?._quotePoint?.(q.price) : null;
+  marker.hidden = !point;
+  if (!point) return;
+  marker.dataset.feed = mode;
+  marker.style.left = `${point.x}px`;
+  marker.style.top = `${point.y}px`;
+}
+
 function feedSummary() {
   const total = state.data.order.length;
   const counts = { stream: 0, snapshot: 0 };
@@ -359,7 +387,10 @@ function paintMarket() {
             <span>${esc(t("band"))}</span><span>${esc(t("log"))}</span>
           </div>
         </div>
-        <div class="chart-card"><canvas class="chart" id="chart-price" role="img" aria-label="${esc(t("sectionPrice"))}" aria-describedby="price-note"></canvas></div>
+        <div class="chart-quote" id="chart-quote">${chartQuoteHtml()}</div>
+        <div class="chart-card"><canvas class="chart" id="chart-price" role="img" aria-label="${esc(t("sectionPrice"))}" aria-describedby="price-note"></canvas>
+          <span id="chart-quote-marker" class="chart-quote-marker" aria-hidden="true" hidden></span>
+        </div>
         <div class="readings">
           ${metrics.map(([glyph, key, val]) => `<div>${icon(glyph)}<span>${esc(t(key))}</span><b class="${key === "colMax" ? "down" : ""}">${esc(val)}</b></div>`).join("")}
         </div>
@@ -1062,7 +1093,10 @@ function drawAll() {
   const price = document.getElementById("chart-price");
   const water = document.getElementById("chart-water");
   const bears = document.getElementById("chart-bears");
-  if (price) drawPriceChart(price, coin, fmtPx);
+  if (price) {
+    drawPriceChart(price, coin, fmtPx);
+    positionChartQuote(price);
+  }
   if (water) drawUnderwater(water, coin);
   const tvl = document.getElementById("chart-tvl");
   if (tvl && state.llama?.tvl?.ok) drawTvl(tvl, state.llama.tvl);
@@ -1186,6 +1220,9 @@ function updateQuotes(quotes, status) {
     const line = document.getElementById("live-line");
     const ladder = document.getElementById("ladder-mount");
     if (feed) feed.innerHTML = marketQuoteHtml();
+    const chartQuote = document.getElementById("chart-quote");
+    if (chartQuote) chartQuote.innerHTML = chartQuoteHtml();
+    positionChartQuote(document.getElementById("chart-price"));
     if (line) line.innerHTML = liveLineHtml(coin);
     const next = quotes[coin.id];
     const snapshotTimeChanged = next?.mode === "snapshot" && previous?.at !== next.at;

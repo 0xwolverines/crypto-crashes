@@ -997,3 +997,37 @@ footer.site p {
   .market-feed { gap: .35rem .55rem; padding-inline: .65rem; }
   .market-feed time { margin-inline-start: 0; }
 }
+
+/* The selected quote sits outside the historical series and its hit area. */
+.chart-quote {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .2rem .55rem;
+  margin: .55rem 0 0;
+  color: var(--muted);
+  font-size: .74rem;
+  line-height: 1.45;
+  min-height: 1.5rem;
+}
+.chart-quote-label { font-weight: 650; }
+.chart-quote strong, .chart-quote time { font-family: var(--font-mono); }
+.chart-quote strong { color: var(--ink); white-space: nowrap; }
+.chart-quote time { white-space: nowrap; }
+.chart-quote-marker {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--paper);
+  border-radius: 50%;
+  background: var(--up);
+  box-shadow: 0 0 0 1px var(--up);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.chart-quote-marker[data-feed="snapshot"] {
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.chart-quote-marker[hidden] { display: none; }
