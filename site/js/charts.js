@@ -348,6 +348,7 @@ function endpoint(ctx, x, y, color, label = "") {
 }
 
 export function drawPriceChart(canvas, coin, formatPrice = fmtAxisPrice) {
+  canvas._quotePoint = null;
   const f = frame(canvas);
   if (!f) return;
   const { ctx, x0, x1, y0, y1 } = f;
@@ -372,6 +373,9 @@ export function drawPriceChart(canvas, coin, formatPrice = fmtAxisPrice) {
   const yMin = Math.exp(logMin - pad);
   const yMax = Math.exp(logMax + pad);
   const yOf = yLog(yMin, yMax, y0, y1);
+  // Use the existing log scale without adding a data point or expanding its range.
+  canvas._quotePoint = (price) => Number.isFinite(price) && price >= yMin && price <= yMax
+    ? { x: x1 + 6, y: yOf(price) } : null;
 
   const bands = ctx.createLinearGradient(0, y0, 0, y1);
   bands.addColorStop(0, cssVar("--shade"));
